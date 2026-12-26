@@ -15,13 +15,14 @@ ENV_FILE ?= .env
 PORT ?= 3000
 
 .PHONY: up up-with-logs setup deps db down stop restart console routes \
-        test lint fix db-reset docker-up docker-logs docker-down docker-build help
+        test lint fix db-reset docker-up docker-logs docker-down docker-build tag help
 
 help:
 	@echo "run:    up up-with-logs setup console routes"
 	@echo "db:     db db-reset"
 	@echo "check:  test lint fix"
 	@echo "docker: docker-up docker-logs docker-down docker-build"
+	@echo "release: tag patch|minor|major"
 
 # dotenv-rails loads this in development and test. Copied from the template on
 # first run so a fresh clone has one; every value in it is optional (sign-in
@@ -120,3 +121,19 @@ docker-down:
 
 docker-build:
 	@$(COMPOSE) build
+
+# Tags the next version and pushes it: make tag patch|minor|major. The same as
+# a `tag(...)` commit on main, from a machine.
+BUMP := $(filter patch minor major,$(MAKECMDGOALS))
+
+tag:
+	@test -n "$(BUMP)" || { echo "usage: make tag patch|minor|major"; exit 1; }
+	@test "$$(git branch --show-current)" = "main" || { echo "tag from main only"; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "working tree is not clean"; exit 1; }
+	@git fetch --quiet origin main
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "main is not in sync with origin/main"; exit 1; }
+	@script/tag $(BUMP)
+
+.PHONY: patch minor major
+patch minor major:
+	@:

@@ -258,6 +258,12 @@ Tests: `bin/rails test` (Minitest). System tests under
 Linters: `bin/rubocop` (config in `.rubocop.yml`),
 `bin/brakeman` (security).
 
+## Releasing
+
+A `vX.Y.Z` tag publishes the image. A commit on `main` whose subject starts with
+`tag(patch|minor|major|X.Y.Z):` is tagged once CI is green (`tag.yml` runs
+`script/tag`). Use that subject only when the maintainer asks for a release.
+
 ## When you add or modify UI
 
 Mandatory checklist before declaring "done":

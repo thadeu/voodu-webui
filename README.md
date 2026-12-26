@@ -284,8 +284,12 @@ network namespace, not the macOS network. Don't reach for it.
 
 ## Releases & visibility
 
-CI publishes on every push to `main` (`:latest` + `:main-<sha>`) and on `v*` tags
-(`:vX.Y.Z`, `:vX.Y`, `:vX`, `:latest`).
+A `vX.Y.Z` tag publishes the image (`:X.Y.Z`, `:X.Y`, `:X`, `:latest`). A push to
+`main` alone publishes nothing. Two ways to tag:
+
+- a commit on `main` whose subject starts with `tag(patch):`, `tag(minor):`,
+  `tag(major):` or `tag(X.Y.Z):` is tagged once CI is green;
+- `make tag patch|minor|major`, from a clean and up-to-date `main`.
 
 After the first publish, make the GHCR package public (one-time):
 
