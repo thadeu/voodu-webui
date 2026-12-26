@@ -6,6 +6,7 @@
 #              wanted       options the server has not accepted yet
 #              hourly_days  how long this console keeps the totals
 #              erasures     deletions still to be confirmed (TrafficErasure)
+#              waf_turn_on  somebody asked to undo `vd waf off` (WafSync)
 #   status   what the server last answered, and when. The screen reads this and
 #            not the server, so it opens with the server down.
 #
@@ -163,6 +164,23 @@ class TrafficSetting < ApplicationRecord
   def retry!
     with_lock { update!(status: status.except("push")) }
   end
+
+  # ── The WAF of this server (see WafSync) ──
+
+  def waf_note!(note) = write_status("waf" => note)
+
+  def waf_applied!(answer, note)
+    with_lock do
+      update!(
+        payload: payload.except("waf_turn_on"),
+        status: status.merge("waf" => note, "report" => report.merge("waf" => answer))
+      )
+    end
+  end
+
+  # Somebody typed `vd waf off` there. Undoing it takes a person, so the wish is
+  # written down for the next sync.
+  def turn_waf_on! = with_lock { update!(payload: payload.merge("waf_turn_on" => true)) }
 
   private
 

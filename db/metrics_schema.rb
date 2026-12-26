@@ -97,7 +97,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
     t.virtual "waf_seen", type: :string, as: "json_extract(payload, '$.waf_seen')", stored: false
     t.index ["server_id", "request_id"], name: "idx_traffic_requests_identity", unique: true
     t.index ["server_id", "ts_epoch", "host", "country", "status", "path", "ip", "visitor", "browser", "os", "device", "bytes"], name: "idx_traffic_requests_filter"
-    t.index ["server_id", "ts_epoch", "waf"], name: "idx_traffic_requests_waf", where: "waf IS NOT NULL"
+    t.index ["server_id", "ts_epoch", "waf", "waf_rule", "waf_seen"], name: "idx_traffic_requests_waf", where: "waf IS NOT NULL OR waf_seen IS NOT NULL"
     t.index ["ts_epoch", "ip"], name: "idx_traffic_requests_ip", where: "ip IS NOT NULL"
   end
 end

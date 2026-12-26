@@ -42,6 +42,9 @@ class Org < ApplicationRecord
   has_many :alert_events, dependent: :destroy
   has_many :alert_destinations, dependent: :destroy
 
+  # The rules of Traffic WAF, for every server of the org.
+  has_many :waf_rules, -> { order(:position, :created_at) }, dependent: :destroy, inverse_of: :org
+
   # Unique per ACCOUNT, not globally: a global index answers "has already been
   # taken" for a name only another tenant uses, and two customers may both call
   # an org "Platform".

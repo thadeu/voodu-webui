@@ -4,12 +4,17 @@
 #
 #   1. ask how it is, and write the answer down for the screen;
 #   2. send the options somebody changed here;
-#   3. ask for the deletions that are still due.
+#   3. send the rules of the WAF, when the server does not have them;
+#   4. ask for the deletions that are still due.
 #
 # It runs every minute and right after a save. Every failure is a state the
 # operator can act on, never a retry of the queue: the next minute asks again.
 class TrafficSyncServerJob < ApplicationJob
   queue_as :default
+
+  # One conversation at a time: two would send two versions of the same thing,
+  # and the older one could arrive last.
+  limits_concurrency to: 1, key: ->(server_id) { server_id }, duration: 3.minutes
 
   # The router reloads before it answers a change.
   TIMEOUT = 30
@@ -28,6 +33,7 @@ class TrafficSyncServerJob < ApplicationJob
     return unless ask(setting, client)
 
     push(setting, client)
+    WafSync.new(setting).run(client)
     TrafficErasure.new(setting).run(client)
   rescue Voodu::Client::Error => e
     Rails.logger.warn("[traffic] sync of server #{server.id} stopped: #{e.class}")

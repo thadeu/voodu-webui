@@ -63,8 +63,8 @@ class CreateTrafficTables < ActiveRecord::Migration[8.1]
     add_index :traffic_requests, [:ts_epoch, :ip],
       where: "ip IS NOT NULL", name: "idx_traffic_requests_ip"
 
-    add_index :traffic_requests, [:server_id, :ts_epoch, :waf],
-      where: "waf IS NOT NULL", name: "idx_traffic_requests_waf"
+    add_index :traffic_requests, [:server_id, :ts_epoch, :waf, :waf_rule, :waf_seen],
+      where: "waf IS NOT NULL OR waf_seen IS NOT NULL", name: "idx_traffic_requests_waf"
 
     create_table :traffic_hourly do |t|
       t.integer :server_id, null: false

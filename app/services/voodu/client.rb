@@ -514,6 +514,12 @@ module Voodu
 
     def clear_traffic = delete("traffic/requests")
 
+    # put_waf — every rule of this server, with a version. `turn_on` undoes a
+    # `vd waf off` typed on the server, so only a person may ask for it.
+    def put_waf(document, turn_on: false)
+      put(turn_on ? "traffic/waf?turn_on=true" : "traffic/waf", document)
+    end
+
     # fswapi — one read of the voodu-fswapi plugin's API (the builtin resource
     # plugins/fswapi), through the controller's PAT proxy:
     #   GET /api/pat/v1/fswapi/<route>

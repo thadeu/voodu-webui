@@ -122,4 +122,19 @@ class TrafficSyncServerJobTest < ActiveSupport::TestCase
 
     assert_requested forget, times: 1
   end
+
+  test "the rules of the WAF go in the same conversation, once" do
+    answer(200, status: "ok", data: {settings: {version: 4}, waf: {version: 0}})
+    put = stub_request(:put, %r{/traffic/waf\z})
+      .with { |request| JSON.parse(request.body).values_at("version", "mode") == [1, "block"] }
+      .to_return(status: 200, body: {status: "ok", data: {version: 1, mode: "block"}}.to_json, headers: {"content-type" => "application/json"})
+    @server.org.update!(waf: {"mode" => "block"})
+
+    sync
+    answer(200, status: "ok", data: {settings: {version: 4}, waf: {version: 1}})
+    sync
+
+    assert_requested put, times: 1
+    assert_equal "applied", WafSync.new(setting).state
+  end
 end

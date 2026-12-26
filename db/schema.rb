@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_140000) do
   create_table "accounts", id: :string, force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "name", null: false
@@ -247,6 +247,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
     t.string "short_id", null: false
     t.string "timezone"
     t.datetime "updated_at", null: false
+    t.json "waf", default: {}, null: false
     t.index ["account_id", "name"], name: "index_orgs_on_account_id_and_name", unique: true
     t.index ["account_id"], name: "index_orgs_on_account_id"
     t.index ["short_id"], name: "index_orgs_on_short_id", unique: true
@@ -343,6 +344,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 
+  create_table "waf_rules", id: :string, force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.boolean "enabled", default: true, null: false
+    t.string "org_id", null: false
+    t.json "payload", default: {}, null: false
+    t.integer "position", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.index ["org_id", "position"], name: "index_waf_rules_on_org_id_and_position"
+  end
+
   create_table "webhook_receipts", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.json "details", default: {}, null: false
@@ -388,4 +399,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
   add_foreign_key "servers", "orgs"
   add_foreign_key "systems", "servers", on_delete: :cascade
   add_foreign_key "traffic_settings", "servers", on_delete: :cascade
+  add_foreign_key "waf_rules", "orgs", on_delete: :cascade
 end
