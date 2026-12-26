@@ -22,6 +22,7 @@ import (
 	"github.com/voodu/poller/streams/digest"
 	metricsstream "github.com/voodu/poller/streams/metrics"
 	statestream "github.com/voodu/poller/streams/state"
+	trafficstream "github.com/voodu/poller/streams/traffic"
 )
 
 // Config captures every env var the binary reads. Populated once at
@@ -40,11 +41,13 @@ type Config struct {
 	MetricsEnabled  bool
 	StateEnabled    bool
 	ActivityEnabled bool
+	TrafficEnabled  bool
 
 	// Per-stream tick intervals (seconds, floor 5).
 	MetricsIntervalSeconds  int
 	StateIntervalSeconds    int
 	ActivityIntervalSeconds int
+	TrafficIntervalSeconds  int
 
 	// LogBackfillSeconds bounds how far back a per-pod log fetch reaches
 	// on resume (default 24h — covers any overnight poller downtime). A pod
@@ -112,10 +115,12 @@ func loadConfig() (*Config, error) {
 	// requests a minute to learn nothing. Half a minute is well inside what
 	// "did my deploy land" tolerates.
 	activityInterval := envIntSeconds("POLLER_ACTIVITY_INTERVAL_SECONDS", 30, 5)
+	// 30s — the screen it feeds refreshes at that pace.
+	trafficInterval := envIntSeconds("POLLER_TRAFFIC_INTERVAL_SECONDS", 30, 5)
 	logBackfill := envIntSeconds("POLLER_LOG_BACKFILL_SECONDS", 24*60*60, 60)
 	logTailLines := envIntSeconds("POLLER_LOG_TAIL_LINES", poller.DefaultLogTailLines, 0)
 
-	// All three lanes default ON. The binary owns logs, state and
+	// All the lanes default ON. The binary owns logs, state and
 	// metrics — there is no Ruby pipeline behind it any more, so
 	// there is no gate to flip either. The per-stream flags remain
 	// as narrow levers: `POLLER_METRICS=0` stops that one lane
@@ -126,6 +131,7 @@ func loadConfig() (*Config, error) {
 	metricsEnabled := envFlag("POLLER_METRICS", true)
 	stateEnabled := envFlag("POLLER_STATE", true)
 	activityEnabled := envFlag("POLLER_ACTIVITY", true)
+	trafficEnabled := envFlag("POLLER_TRAFFIC", true)
 
 	// storage/poller/<type>/ sits as a sibling of storage/logs/, so the
 	// digest root is the storage dir's parent. Operators can override
@@ -149,6 +155,8 @@ func loadConfig() (*Config, error) {
 		StateIntervalSeconds:    stateInterval,
 		ActivityEnabled:         activityEnabled,
 		ActivityIntervalSeconds: activityInterval,
+		TrafficEnabled:          trafficEnabled,
+		TrafficIntervalSeconds:  trafficInterval,
 		LogBackfillSeconds:      logBackfill,
 		LogTailLines:            logTailLines,
 		DigestRoot:              digestRoot,
@@ -312,6 +320,7 @@ func main() {
 	metricsInterval := time.Duration(cfg.MetricsIntervalSeconds) * time.Second
 	stateInterval := time.Duration(cfg.StateIntervalSeconds) * time.Second
 	activityInterval := time.Duration(cfg.ActivityIntervalSeconds) * time.Second
+	trafficInterval := time.Duration(cfg.TrafficIntervalSeconds) * time.Second
 
 	spawn := func(stream, serverID string, run func(context.Context)) {
 		key := stream + "|" + serverID
@@ -403,6 +412,14 @@ func main() {
 				f.Verbose = cfg.Verbose
 				f.Voodu = client.NewLiveVooduClient(creds.fn(isl.ID))
 				spawn("activity", isl.ID, f.Run)
+			}
+
+			if cfg.TrafficEnabled {
+				seen["traffic|"+isl.ID] = true
+				f := trafficstream.NewFetcher(isl, cfg.DigestRoot, trafficInterval, railsClient, state)
+				f.Verbose = cfg.Verbose
+				f.Voodu = client.NewLiveVooduClient(creds.fn(isl.ID))
+				spawn("traffic", isl.ID, f.Run)
 			}
 		}
 

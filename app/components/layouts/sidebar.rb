@@ -80,6 +80,7 @@ class Components::Layouts::Sidebar < Components::Base
   # need admin access".
   ORG_NAV = [
     {id: :metrics, label: "Metrics", icon: :ChartBarOutline, path: :metrics},
+    {id: :traffic, label: "Traffic", icon: :GlobeAltOutline, path: :traffic},
     {id: :alerts, label: "Alerts", icon: :BellOutline, path: :alerts, badge: :alerts_count,
      capability: :read_org_surfaces},
     {id: :members, label: "Members", icon: :UsersOutline, path: :org_members,

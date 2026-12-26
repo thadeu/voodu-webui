@@ -497,6 +497,12 @@ module Voodu
       raise TransportError, e.message
     end
 
+    # ── Traffic (PAT scope `traffic`) ────────────────────────────────
+
+    # traffic — the state of the server's traffic plane: its settings, whether
+    # it is recording, the disk it uses, and what its router answered.
+    def traffic = get("traffic")
+
     # fswapi — one read of the voodu-fswapi plugin's API (the builtin resource
     # plugins/fswapi), through the controller's PAT proxy:
     #   GET /api/pat/v1/fswapi/<route>

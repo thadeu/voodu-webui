@@ -209,6 +209,20 @@ func (c *VooduClient) FetchActivity(ctx context.Context, since string) (io.ReadC
 	return c.doGet(ctx, cr, endpoint, "application/x-ndjson")
 }
 
+// FetchTraffic GETs `/api/pat/v1/traffic/dump?since=<unix_seconds>` and returns
+// the NDJSON body, oldest request first. The caller MUST Close it.
+//
+// Requires `scope=traffic` on the PAT: the lines carry the IP address of the
+// visitor, which no token issued before this plane was asked to hand out.
+func (c *VooduClient) FetchTraffic(ctx context.Context, since string) (io.ReadCloser, error) {
+	cr := c.current()
+
+	q := url.Values{}
+	q.Set("since", since)
+
+	return c.doGet(ctx, cr, cr.Endpoint+"/api/pat/v1/traffic/dump?"+q.Encode(), "application/x-ndjson")
+}
+
 // FetchPods GETs `/api/pat/v1/pods?detail=true&spec=true` and returns
 // the response body. The caller MUST Close() the returned ReadCloser.
 func (c *VooduClient) FetchPods(ctx context.Context) (io.ReadCloser, error) {
@@ -300,10 +314,21 @@ func (c *VooduClient) doGet(ctx context.Context, cr Credentials, url, accept str
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		resp.Body.Close()
 
-		return nil, fmt.Errorf("voodu returned %d: %s", resp.StatusCode, string(body))
+		return nil, &StatusError{Code: resp.StatusCode, Body: string(body)}
 	}
 
 	return resp.Body, nil
+}
+
+// StatusError is a non-200 answer of the controller. The code tells a lane
+// whose plane is optional "this server does not have it" from a failure.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("voodu returned %d: %s", e.Code, e.Body)
 }
 
 // ParseLine pulls structured fields out of one raw line. The controller

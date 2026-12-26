@@ -160,6 +160,7 @@ Rails.application.routes.draw do
     # Inbound notification from the Go binary that a digest folder
     # has been written. PollerDigestController persists the receipt
     # row + enqueues PollerDigestJob; idempotent on sync_hash.
+    get "poller/traffic_watermark", to: "poller#traffic_watermark", as: :poller_traffic_watermark
     post "poller/digest", to: "poller_digest#create", as: :poller_digest
   end
 
@@ -339,6 +340,13 @@ Rails.application.routes.draw do
     # re-renders only the table, so a filter chip and the live tick both swap
     # rows without repainting the chrome.
     get "/activity", to: "activity#index", as: :activity
+
+    # Traffic — who asked for what on every host of the org, from the warehouse
+    # the poller fills. The page is a shell; each block of it is a frame that
+    # asks for its own part.
+    get "/traffic", to: "traffic#index", as: :traffic
+    get "/traffic/blocks/:block", to: "traffic#block", as: :traffic_block,
+      constraints: {block: /#{%w[notices filters kpis responses places hosts path ip browser os device].join("|")}/}
 
     get "/alerts", to: "alerts#index", as: :alerts
 

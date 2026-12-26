@@ -21,6 +21,9 @@ default: &default
   pool: <%= ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS") { 10 } } %>
   timeout: 5000
 
+# secure_delete on the metrics DB: traffic_requests holds the address of each
+# visitor for a day, and a deleted row in SQLite is only a page marked free.
+# With the pragma the page is overwritten, so "deleted" means it.
 development:
   primary:
     <<: *default
@@ -48,6 +51,8 @@ development:
     <<: *default
     database: storage/development_metrics.sqlite3
     migrations_paths: db/metrics_migrate
+    pragmas:
+      secure_delete: true
   # HEP3 SIP-capture read model. The Hep3 poller tails the reader's
   # /export NDJSON into here (one row per SIP message); call-flow +
   # DataTable read from it. Separate file for the same reason as
@@ -77,6 +82,8 @@ test:
     <<: *default
     database: storage/test_metrics.sqlite3
     migrations_paths: db/metrics_migrate
+    pragmas:
+      secure_delete: true
   hep:
     <<: *default
     database: storage/test_hep.sqlite3
@@ -102,6 +109,8 @@ production:
     <<: *default
     database: storage/production_metrics.sqlite3
     migrations_paths: db/metrics_migrate
+    pragmas:
+      secure_delete: true
   hep:
     <<: *default
     database: storage/production_hep.sqlite3

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_25_132342) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
   create_table "accounts", id: :string, force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "name", null: false
@@ -320,6 +320,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_132342) do
     t.index ["server_id"], name: "index_systems_on_server_id", unique: true
   end
 
+  create_table "traffic_settings", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.json "payload", default: {}, null: false
+    t.integer "server_id", null: false
+    t.json "status", default: {}, null: false
+    t.datetime "updated_at", null: false
+    t.index ["server_id"], name: "index_traffic_settings_on_server_id", unique: true
+  end
+
   create_table "users", id: :string, force: :cascade do |t|
     t.string "avatar_url"
     t.string "clowk_provider"
@@ -378,4 +387,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_132342) do
   add_foreign_key "pods", "servers", on_delete: :cascade
   add_foreign_key "servers", "orgs"
   add_foreign_key "systems", "servers", on_delete: :cascade
+  add_foreign_key "traffic_settings", "servers", on_delete: :cascade
 end

@@ -3,9 +3,8 @@
 # PollerDigestJob — process one digest folder the Go binary dropped
 # on disk. Picks up the `PollerDigest` receipt by `sync_hash`,
 # dispatches to the right service (`MetricsDigestService`,
-# `StateDigestService` or `ActivityDigestService`), marks the row
-# processed, removes the
-# folder.
+# `StateDigestService`, `ActivityDigestService` or
+# `TrafficDigestService`), marks the row processed, removes the folder.
 #
 # On exception → marks the row failed + re-raises so ActiveJob's
 # default retry policy runs. The `discard_on AlreadyProcessed`
@@ -57,6 +56,8 @@ class PollerDigestJob < ApplicationJob
       StateDigestService.from_folder(folder_path: folder_path, server_id: digest.server_id)
     when "activity"
       ActivityDigestService.from_folder(folder_path: folder_path, server_id: digest.server_id)
+    when "traffic"
+      TrafficDigestService.from_folder(folder_path: folder_path, server_id: digest.server_id)
     else
       raise "unsupported digest type: #{digest.type.inspect}"
     end

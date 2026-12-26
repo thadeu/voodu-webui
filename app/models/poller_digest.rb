@@ -27,7 +27,7 @@ class PollerDigest < ApplicationRecord
   self.primary_key = :sync_hash
 
   # ActiveRecord normally treats `type` as the STI discriminator
-  # column. We use it as a domain field (`metrics` | `state` | `activity`),
+  # column. We use it as a domain field (`metrics` | `state` | `activity` | `traffic`),
   # so
   # disable the STI inheritance machinery.
   self.inheritance_column = :_type_disabled
@@ -38,7 +38,7 @@ class PollerDigest < ApplicationRecord
   # retry-burning exceptions.
   AlreadyProcessed = Class.new(StandardError)
 
-  TYPES = %w[metrics state activity].freeze
+  TYPES = %w[metrics state activity traffic].freeze
   STATUSES = %w[queued processing processed failed].freeze
 
   # No `belongs_to :server` validation — keep the receipt intact even

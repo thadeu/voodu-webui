@@ -975,6 +975,18 @@ body.log-cols-resizing * {
   --voodu-sand:    #d6a77a; /* FreeSWITCH Channels */
   --voodu-olive:   #b5b35c; /* FreeSWITCH Sessions/s */
 
+  /* Traffic — people, not requests: a cool gray-blue that no metric uses. */
+  --voodu-slate:   #a8b8d0; /* Visitors */
+
+  /* The world map of Traffic: one hue, more requests = further from the card.
+   * Step 0 is a country with none. */
+  --voodu-map-0: #1c2330;
+  --voodu-map-1: #1d4438;
+  --voodu-map-2: #1f6b50;
+  --voodu-map-3: #26996d;
+  --voodu-map-4: #34d399;
+  --voodu-map-5: #a7f3d0;
+
   /* ── Radius ──
    *
    * Voodu leans square — but not razor-sharp. A subtle 2px softens
@@ -1111,6 +1123,14 @@ html[data-theme="light"] {
   --voodu-fuchsia: #c026d3;
   --voodu-sand:    #9a6b3c;
   --voodu-olive:   #77752a;
+  --voodu-slate:   #55657d;
+
+  --voodu-map-0: #e6e9ed;
+  --voodu-map-1: #c3ecd9;
+  --voodu-map-2: #86d6b3;
+  --voodu-map-3: #3fb586;
+  --voodu-map-4: #078a60;
+  --voodu-map-5: #034d37;
   --voodu-purple: #7c5cff; /* CPU — kept identical to dark (reads fine on white) */
 
   /* Interaction + shadows for light. */
@@ -1368,6 +1388,21 @@ html[data-theme="light"] .voodu-dark {
   transform: translateX(-50%) translateY(0);
 }
 
+/* Next to an edge of the screen the bubble opens inwards: centered, it would be
+ * cut off, and at the right edge it would also widen the page. */
+.tooltip-start[data-tooltip]::after,
+.tooltip-start[data-tooltip]:hover::after {
+  left: 0;
+  transform: none;
+}
+
+.tooltip-end[data-tooltip]::after,
+.tooltip-end[data-tooltip]:hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 /* ── JSON code editor (textarea + highlighted overlay) ──────────────
  *
  * Route B from the body-template editor decision: keep a REAL <textarea>
@@ -1541,4 +1576,12 @@ input[type="search"]::-webkit-search-results-decoration {
 .la-filtering .log-list.la-list > :not(.log-header),
 .la-filtering .la-empty {
   display: none;
+}
+
+/* ── Traffic: requests by response ──
+ *
+ * A gap between stacked parts (the card's own surface, so it holds in both
+ * themes) keeps two families apart without relying on their colors. */
+.traffic-bar-part + .traffic-bar-part {
+  border-bottom: 1px solid var(--voodu-surface);
 }

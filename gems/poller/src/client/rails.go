@@ -130,7 +130,14 @@ func (c *RailsClient) FetchActivityWatermark(serverID string) (int64, error) {
 	return c.fetchWatermark("/internal/poller/activity_watermark", serverID)
 }
 
-// fetchWatermark is the shared body of the two above: GET the path with the
+// FetchTrafficWatermark GETs /internal/poller/traffic_watermark — the same
+// contract over the requests. The ingest upserts here too, so the traffic lane
+// overlaps the boundary like the activity one.
+func (c *RailsClient) FetchTrafficWatermark(serverID string) (int64, error) {
+	return c.fetchWatermark("/internal/poller/traffic_watermark", serverID)
+}
+
+// fetchWatermark is the shared body of the three above: GET the path with the
 // internal token, refuse an unknown version, return `since`.
 func (c *RailsClient) fetchWatermark(path, serverID string) (int64, error) {
 	req, err := http.NewRequest("GET", c.BaseURL+path, nil)

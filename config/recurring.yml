@@ -47,6 +47,20 @@ common: &common
     # No-op (no request) for servers without the plugin.
     schedule: every 15 seconds
 
+  traffic_sync:
+    class: TrafficSyncOrchestratorJob
+    # Every minute, one small GET per server: is its traffic plane on, is it
+    # recording, how much disk it uses. The screen reads the saved answer, so
+    # this is how old "updated" can get.
+    schedule: every minute
+
+  traffic_sweep:
+    class: TrafficSweepJob
+    # 5 min: the most a visitor's address can outlive the window the Privacy
+    # Policy gives it. Cheap when there is nothing to remove, which is most
+    # runs: the index it reads holds only rows that still have an address.
+    schedule: every 5 minutes
+
   deployment_sweep:
     class: DeploymentSweepJob
     # 5 min — the row it fixes is one a killed worker left saying `running`,

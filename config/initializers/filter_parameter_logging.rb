@@ -10,5 +10,9 @@ Rails.application.config.filter_parameters += [
   # .env of production secrets in one parameter. Without this it lands in the
   # request log verbatim, which would undo the point of asking the box not to
   # send values back: we would be writing them down on the way IN.
-  :pairs
+  :pairs,
+
+  # The IP filter of the Traffic screen. Anchored: a plain :ip also matches
+  # "script", "description" and every other word with those two letters.
+  /\Aip\z/
 ]

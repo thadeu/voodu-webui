@@ -26,6 +26,7 @@ class OrphanWarehousePurge
     {
       metric_samples: purge_metrics(live),
       activity_actions: purge_activity(live),
+      traffic: purge_traffic(live),
       hep_messages: purge_hep(live),
       log_directories: purge_logs(live)
     }.reject { |_, count| count.zero? }
@@ -48,6 +49,14 @@ class OrphanWarehousePurge
     return 0 if orphans.empty?
 
     ActivityAction.where(server_id: orphans).delete_all
+  end
+
+  # TrafficSweep does this every few minutes on its own, because these rows can
+  # carry addresses. Here so a purge run by hand reports them too.
+  def purge_traffic(live)
+    [TrafficRequest, TrafficHour, TrafficDay].sum do |model|
+      model.where.not(server_id: live.to_a).delete_all
+    end
   end
 
   def purge_hep(live)

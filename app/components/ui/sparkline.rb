@@ -34,13 +34,14 @@
 class Components::UI::Sparkline < Components::Base
   PAD = 4
 
-  def initialize(points:, color: "#34d399", width: 220, height: 56, show_fill: true, stroke: 1.5)
+  def initialize(points:, color: "#34d399", width: 220, height: 56, show_fill: true, stroke: 1.5, labels: true)
     @points = Array(points).map { |p| normalize(p) }
     @color = color
     @width = width
     @height = height
     @show_fill = show_fill
     @stroke = stroke
+    @labels = labels
   end
 
   def view_template
@@ -98,7 +99,7 @@ class Components::UI::Sparkline < Components::Base
       # showing the data range. Top-right: max, bottom-right: min.
       # Renders the formatted value (from MetricsData) so units
       # stay consistent ("18.7%" / "805.3 MB" / etc.).
-      axis_labels(s)
+      axis_labels(s) if @labels
 
       # Always-on dot at the latest point — the "current value"
       # affordance from the original sparkline. Stays put when the

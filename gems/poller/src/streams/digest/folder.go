@@ -95,6 +95,11 @@ func CountPending(root, streamType string) (int, error) {
 	return n, nil
 }
 
+// RemoveFolder deletes a digest folder nobody will read.
+func RemoveFolder(root, streamType, syncHash string) error {
+	return os.RemoveAll(FolderPath(root, streamType, syncHash))
+}
+
 // WriteHashedFolder materialises a complete digest folder. Each entry
 // in `files` is written as `<name>.tmp` then atomically renamed to
 // `<name>`. meta.json is written LAST (same tmp+rename dance) so a

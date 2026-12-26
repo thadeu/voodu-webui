@@ -125,9 +125,15 @@ Canonical mapping (assignments live in `MetricsPageData#chart_specs`,
 | FreeSWITCH Calls  | `--voodu-fuchsia`  |
 | FreeSWITCH Channels | `--voodu-sand`   |
 | FreeSWITCH Sessions/s | `--voodu-olive` |
+| Visitors (Traffic) | `--voodu-slate` |
 
 CPU uses `--voodu-purple` (the old accent hue), kept distinct from the
 green chrome accent so charts stay one-color-per-metric.
+
+Traffic stacks the four responses in one bar: 2xx `--voodu-green`, 3xx
+`--voodu-sky`, 4xx `--voodu-amber`, 5xx `--voodu-red`. 4xx is amber only there
+(rose on the ingress charts): rose on top of red reads as one block. The world
+map has its own ramp, `--voodu-map-0` to `--voodu-map-5`.
 
 Adding a new metric? Pick an unused color OR add a new token in
 `app/assets/stylesheets/voodu/theme.css` AND register it here.
@@ -153,6 +159,8 @@ Never reuse a color for a different signal.
 - Controller detects the `Turbo-Frame` header and short-circuits to the
   Frame view (layout: false)
 - 30s cadence matches the warehouse sync tick
+- A page with several slow parts gets one lazy frame per part instead (Traffic).
+  The polling controller reloads the innermost frames, each on its own
 
 ## Multi-DB: the `metrics` warehouse
 
@@ -166,6 +174,27 @@ Per-metric aggregation matters: counters (`req_count`, `req_2xx..5xx`,
 `bytes_out`) use `SUM`; latencies + peaks (`latency_p50..p99_ms`,
 `latency_max_ms`) use `MAX`. See `METRIC_AGGREGATIONS` in
 `metrics_warehouse.rb`.
+
+## Traffic
+
+Who asked for what on each host, org-wide, at `/traffic`. The poller lane
+`traffic` brings the controller's NDJSON and `TrafficDigestService` writes it.
+
+- `traffic_requests` (7 days), `traffic_hourly` (30 days) and `traffic_daily`
+  (unique visitors per UTC day). Totals are always **recomputed** by
+  `TrafficRollup`, never added to: the same delivery may come twice.
+- A range longer than the servers keep requests for reads the totals, which know
+  host, country and response only. `TrafficWarehouse` raises on any other
+  filter; `TrafficPageData#inactive_filters` shows it as not applied.
+- **The page is a shell.** `traffic#index` runs no query over the requests; each
+  block (`Components::Traffic::Block`) is a lazy turbo-frame with a URL of its
+  own (`/traffic/blocks/:block`). A new block is one line in `Block::CARDS` or
+  `TrafficPageData::LISTS`.
+- **An IP is personal data.** Only `read_traffic_ips` (admin, owner) sees one,
+  and `TrafficPageData` is where that is enforced. `TrafficSweepJob` deletes it
+  24h after the request, from the row and from the file (`secure_delete`).
+- The screen never calls a server: `TrafficSyncServerJob` asks each one every
+  minute and saves the answer in `TrafficSetting#status`.
 
 ## HTTP ingress eligibility
 

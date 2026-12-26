@@ -130,5 +130,17 @@ module Internal
 
       render json: {version: 1, since: ActivityAction.last_ts_for(server)}
     end
+
+    # traffic_watermark — the newest request this console has from a server.
+    # The poller asks for everything after it, minus its own overlap.
+    def traffic_watermark
+      server_id = params[:server_id].presence
+      return render(json: {error: "server_id required"}, status: :bad_request) unless server_id
+
+      server = Server.find_by(id: server_id)
+      return render(json: {error: "unknown server"}, status: :not_found) if server.nil?
+
+      render json: {version: 1, since: TrafficRequest.last_ts_for(server)}
+    end
   end
 end

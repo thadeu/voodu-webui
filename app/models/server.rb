@@ -48,6 +48,7 @@ class Server < ApplicationRecord
   # nothing can render.
   has_many :deployments, dependent: :destroy
   has_one :system, dependent: :destroy
+  has_one :traffic_setting, dependent: :destroy
 
   # Alert rules + their firing episodes. server_id on both is the TARGET server
   # (a rule monitors this server; an event fired on it), so these stay direct.

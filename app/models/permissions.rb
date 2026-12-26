@@ -45,6 +45,9 @@ class Permissions
     manage_deploys: :admin,
     reveal_pat: :admin,
     manage_alerts: :admin,
+    # A visitor's address is personal data: the Privacy Policy names owners and
+    # admins as the only people who see it whole.
+    read_traffic_ips: :admin,
     manage_dashboards: :admin,
     grant_server: :admin,
 

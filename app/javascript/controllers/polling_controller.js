@@ -63,6 +63,9 @@ export default class extends Controller {
 
     frames.forEach((frame) => {
       if (frame.querySelector("turbo-frame")) return // skip parents
+      // An open menu lives inside the frame: reloading would close it, or wipe
+      // what the operator is typing in its filter. The next tick catches up.
+      if (frame.querySelector("[data-dropdown-target='menu']:not([hidden])")) return
       if (typeof frame.reload === "function") frame.reload()
     })
   }
