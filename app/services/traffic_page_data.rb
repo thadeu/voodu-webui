@@ -274,6 +274,9 @@ class TrafficPageData
 
   def request_days = settings.values.map { |setting| setting.options["request_days"].to_i }.min || 7
 
+  # Nothing to delete where no server stores one.
+  def stores_ips? = settings.values.any? { |setting| setting.options["ip_mode"] != "off" }
+
   def ip_hours = settings.values.map { |setting| setting.options["ip_hours"].to_i }.max || 24
 
   # ── Formats, shared by the components ──

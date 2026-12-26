@@ -65,7 +65,7 @@ class TrafficDigestServiceTest < ActiveSupport::TestCase
   end
 
   test "the windows of the server decide, not the defaults" do
-    TrafficSetting.create!(server: @server, payload: {"ip_hours" => 1, "request_days" => 1})
+    TrafficSetting.create!(server: @server, payload: {"wanted" => {"ip_hours" => 1, "request_days" => 1}})
 
     deliver(
       traffic_line("two-hours", at: NOW - 2.hours),

@@ -345,6 +345,12 @@ Rails.application.routes.draw do
     # the poller fills. The page is a shell; each block of it is a frame that
     # asks for its own part.
     get "/traffic", to: "traffic#index", as: :traffic
+    get "/traffic/settings", to: "traffic_settings#show", as: :traffic_settings
+    patch "/traffic/settings", to: "traffic_settings#update"
+    get "/traffic/settings/status", to: "traffic_settings#status", as: :traffic_settings_status
+    post "/traffic/settings/retry", to: "traffic_settings#retry_sync", as: :retry_traffic_settings
+    post "/traffic/settings/forget", to: "traffic_settings#forget", as: :forget_traffic
+    delete "/traffic/settings/data", to: "traffic_settings#clear", as: :clear_traffic
     get "/traffic/blocks/:block", to: "traffic#block", as: :traffic_block,
       constraints: {block: /#{%w[notices filters kpis responses places hosts path ip browser os device].join("|")}/}
 

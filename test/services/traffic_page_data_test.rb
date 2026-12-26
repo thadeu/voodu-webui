@@ -166,7 +166,7 @@ class TrafficPageDataTest < ActiveSupport::TestCase
   end
 
   test "7 days reads the totals on a server that keeps requests for less" do
-    TrafficSetting.create!(server: @alpha, payload: {"request_days" => 1})
+    TrafficSetting.create!(server: @alpha, payload: {"wanted" => {"request_days" => 1}})
     data = page(range: "7d", path: "/x")
 
     assert data.hourly?

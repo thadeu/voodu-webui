@@ -11,6 +11,7 @@ class Components::Traffic::Body < Components::Base
   def view_template
     div(class: "flex flex-col gap-4") do
       render Components::Traffic::Heading.new(data: @data)
+      render Components::Traffic::Tabs.new(current: :analytics)
 
       @data.ever_recorded? ? blocks : getting_started
     end
@@ -54,7 +55,7 @@ class Components::Traffic::Body < Components::Base
 
   def foot
     p(class: "m-0 text-[11.5px] leading-relaxed text-voodu-muted") do
-      plain "Client IPs are deleted #{@data.ip_hours} hours after the request. "
+      plain(@data.stores_ips? ? "Client IPs are deleted #{@data.ip_hours} hours after the request. " : "Client IPs are not stored. ")
       a(href: "https://db-ip.com", target: "_blank", rel: "noopener", class: "text-voodu-link hover:underline") { "IP geolocation by DB-IP" }
     end
   end

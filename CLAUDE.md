@@ -195,6 +195,12 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
   24h after the request, from the row and from the file (`secure_delete`).
 - The screen never calls a server: `TrafficSyncServerJob` asks each one every
   minute and saves the answer in `TrafficSetting#status`.
+- Configurations (`/traffic/settings`, `manage_traffic`) writes only what was
+  touched to `TrafficSetting#payload["wanted"]`; the job lays it over what the
+  server reports and sends it. Deletions (`TrafficErasure`) stay pending until
+  the server confirms, then clean this side once more.
+- A filter goes to a route as `params:`. `host:` as a keyword is an option of
+  `url_for` and leaves the query without a word.
 
 ## HTTP ingress eligibility
 

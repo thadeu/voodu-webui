@@ -40,6 +40,7 @@ module Voodu
     AuthError = Class.new(Error) # 401 / 403 — PAT bad or insufficient scope
     NotFoundError = Class.new(Error) # 404 — resource missing
     RateLimitError = Class.new(Error) # 429 — action burst exceeded
+    InvalidError = Class.new(Error) # 422 — refused for what it says; sending it again changes nothing
     ServerError = Class.new(Error) # 5xx — controller broke
     TransportError = Class.new(Error) # network failure, timeout
 
@@ -503,6 +504,16 @@ module Voodu
     # it is recording, the disk it uses, and what its router answered.
     def traffic = get("traffic")
 
+    # put_traffic_settings — the whole document, with a version above the one in
+    # use. The server asks its router first and saves only what it accepted.
+    # Answers the settings now in force.
+    def put_traffic_settings(settings) = put("traffic/settings", settings)
+
+    # forget_traffic_ip — in the body, because paths are logged on the way.
+    def forget_traffic_ip(ip) = post("traffic/forget", {ip: ip})
+
+    def clear_traffic = delete("traffic/requests")
+
     # fswapi — one read of the voodu-fswapi plugin's API (the builtin resource
     # plugins/fswapi), through the controller's PAT proxy:
     #   GET /api/pat/v1/fswapi/<route>
@@ -661,6 +672,7 @@ module Voodu
       when 200..299 then nil
       when 401, 403 then raise AuthError.new(error_msg(resp, "auth"), data: error_data(resp))
       when 404 then raise NotFoundError.new(error_msg(resp, "not found"), data: error_data(resp))
+      when 422 then raise InvalidError.new(error_msg(resp, "refused"), data: error_data(resp))
       when 429 then raise RateLimitError.new(error_msg(resp, "rate limited"), data: error_data(resp))
       when 500..599 then raise ServerError.new(error_msg(resp, "controller error"), data: error_data(resp))
       else raise Error.new(error_msg(resp, "unexpected #{resp.status}"), data: error_data(resp))

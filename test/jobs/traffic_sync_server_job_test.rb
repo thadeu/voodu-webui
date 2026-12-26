@@ -51,10 +51,75 @@ class TrafficSyncServerJobTest < ActiveSupport::TestCase
   end
 
   test "what the operator chose here wins over what the server reports" do
-    TrafficSetting.create!(server: @server, payload: {"ip_hours" => 1})
+    TrafficSetting.create!(server: @server, payload: {"wanted" => {"ip_hours" => 1}})
     answer(200, status: "ok", data: {settings: {enabled: true, ip_hours: 24, request_days: 3}})
     sync
 
     assert_equal [1, 3], setting.options.values_at("ip_hours", "request_days")
+  end
+
+  PUT_URL = %r{/api/pat/v1/traffic/settings\z}
+
+  def answer_put(status, body) = stub_request(:put, PUT_URL).to_return(status: status, body: body.to_json, headers: {"content-type" => "application/json"})
+
+  test "a change is sent once, over what the server has, and then it is done" do
+    answer(200, status: "ok", data: {settings: {version: 4, enabled: true, request_days: 3}})
+    put = answer_put(200, {status: "ok", data: {version: 5, enabled: true, request_days: 3, ip_hours: 1}})
+      .with { |request| JSON.parse(request.body).values_at("version", "request_days", "ip_hours") == [5, 3, 1] }
+    TrafficSetting.for_update(@server).change!("ip_hours" => 1)
+
+    2.times { sync }
+
+    assert_requested put, times: 1
+    assert_empty setting.wanted
+  end
+
+  test "with nothing to change nothing is sent" do
+    answer(200, status: "ok", data: {settings: {version: 4}})
+    put = answer_put(200, {})
+
+    sync
+
+    assert_not_requested put
+  end
+
+  test "a refusal is kept with its reason and is not repeated every minute" do
+    answer(200, status: "ok", data: {settings: {version: 4}})
+    {409 => "older", 422 => "ip_hours must be", 502 => "router refused"}.each do |status, reason|
+      put = answer_put(status, {status: "error", error: reason})
+      TrafficSetting.for_update(@server).change!("ip_hours" => 1)
+      WebMock.reset_executed_requests!
+
+      2.times { sync }
+
+      assert_requested put, times: 1
+      assert_equal [reason, {"ip_hours" => 1}], [setting.push_error, setting.wanted]
+      assert_equal "ok", setting.status["state"], "the server does answer"
+    end
+  end
+
+  test "a server that is down gets the change when it is back" do
+    TrafficSetting.for_update(@server).change!("enabled" => true)
+    stub_request(:get, URL).to_timeout
+    sync
+    assert_equal({"enabled" => true}, setting.wanted)
+
+    answer(200, status: "ok", data: {settings: {version: 0}})
+    answer_put(200, {status: "ok", data: {version: 1, enabled: true}})
+    sync
+
+    assert_equal "collecting", setting.state
+  end
+
+  test "a refused change does not hold a deletion" do
+    answer(200, status: "ok", data: {settings: {version: 4}})
+    answer_put(422, {status: "error", error: "no"})
+    forget = stub_request(:post, %r{/traffic/forget\z}).with(body: {ip: "203.0.113.7"}.to_json).to_return(status: 200, body: "{}")
+    TrafficSetting.for_update(@server).change!("ip_hours" => 1)
+    TrafficErasure.ask(@server, kind: "ip", ip: "203.0.113.7")
+
+    sync
+
+    assert_requested forget, times: 1
   end
 end

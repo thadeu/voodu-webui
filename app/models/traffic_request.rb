@@ -28,4 +28,7 @@ class TrafficRequest < TrafficRecord
   scope :with_ip, -> { where.not(ip: nil) }
 
   def self.forget_ips = update_all("payload = json_remove(payload, '$.ip')")
+
+  # The visitor hash too: with the day's salt it still leads to the address.
+  def self.forget_people = update_all("payload = json_remove(payload, '$.ip', '$.visitor')")
 end

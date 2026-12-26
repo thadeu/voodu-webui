@@ -38,7 +38,7 @@ class TrafficSweepTest < ActiveSupport::TestCase
   end
 
   test "the window of each server is its own" do
-    TrafficSetting.create!(server: servers(:beta), payload: {"ip_hours" => 1})
+    TrafficSetting.create!(server: servers(:beta), payload: {"wanted" => {"ip_hours" => 1}})
     [@server, servers(:beta)].each { |server| record_traffic(server, traffic_line("a", at: NOW), now: NOW) }
 
     sweep(NOW + 2.hours)

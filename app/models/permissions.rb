@@ -48,6 +48,8 @@ class Permissions
     # A visitor's address is personal data: the Privacy Policy names owners and
     # admins as the only people who see it whole.
     read_traffic_ips: :admin,
+    # Retention, trusted proxies and the redirect of every site on the box.
+    manage_traffic: :admin,
     manage_dashboards: :admin,
     grant_server: :admin,
 
