@@ -18,7 +18,7 @@ class Components::Traffic::KpiCard < Components::Base
       span(class: "text-[24px] vmd:text-[26px] font-semibold leading-none tracking-tight text-voodu-text", "aria-label": @title) { @value }
       span(class: tokens("text-[11.5px] min-h-4 leading-4", delta_class)) { delta_text }
 
-      div(class: "mt-1 h-9") { spark if @points.any? }
+      div(class: "mt-1 h-9") { spark if @points.any? { |point| point[:value].positive? } }
     end
   end
 

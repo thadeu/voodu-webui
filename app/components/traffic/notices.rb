@@ -37,10 +37,18 @@ class Components::Traffic::Notices < Components::Base
     tone, title, step, command = KINDS.fetch(kind)
     names = group.map { |notice| notice[:server].name }.to_sentence
 
-    render Components::UI::Callout.new(tone: tone, title: title.sub("%s", names)) do
+    render Components::UI::Callout.new(tone: tone, title: agree(title, group).sub("%s", names)) do
       p(class: "m-0 text-[12.5px] leading-relaxed text-voodu-text-2") { [since(group), step].compact.join(" ") }
       command_line(command) if command
     end
+  end
+
+  # "netcup is quiet", "netcup and oci are quiet".
+  def agree(title, group)
+    return title if group.one?
+
+    title.gsub(/%s (is|does)/, "%s is" => "%s are", "%s does" => "%s do")
+      .sub("The token of %s", "The tokens of %s").sub("The router of %s is", "The routers of %s are")
   end
 
   def since(group)

@@ -20,7 +20,7 @@ class Components::Traffic::CountryList < Components::Base
 
   def hidden_rows = @data.countries.drop(SHOWN)
 
-  def list(rows) = render(Components::Traffic::BarList.new(data: @data, dimension: :country, rows: rows))
+  def list(rows) = render(Components::Traffic::BarList.new(data: @data, dimension: :country, rows: rows, icon: :FlagOutline))
 
   def rest
     details(class: "group", id: "traffic-countries") do

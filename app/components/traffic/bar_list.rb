@@ -4,15 +4,16 @@
 # row is a link that filters the page by it, and removes the filter when it is
 # already on.
 class Components::Traffic::BarList < Components::Base
-  def initialize(data:, dimension:, rows:, mono: false)
+  def initialize(data:, dimension:, rows:, mono: false, icon: :QueueListOutline)
     @data = data
     @dimension = dimension
     @rows = rows
     @mono = mono
+    @icon = icon
   end
 
   def view_template
-    return nothing if @rows.empty?
+    return render(Components::Traffic::Empty.new(data: @data, icon: @icon)) if @rows.empty?
 
     ul(class: "m-0 p-1.5 list-none flex flex-col") do
       @rows.each { |row| li { entry(row) } }
@@ -20,10 +21,6 @@ class Components::Traffic::BarList < Components::Base
   end
 
   private
-
-  def nothing
-    p(class: "m-0 px-3.5 py-4 text-[12.5px] text-voodu-muted") { "Nothing recorded in this range." }
-  end
 
   def entry(row)
     render Components::Traffic::Link.new(

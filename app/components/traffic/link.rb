@@ -12,7 +12,7 @@ class Components::Traffic::Link < Components::Base
 
   def view_template(&block)
     a(
-      href: traffic_path(**@query),
+      href: traffic_path(params: @query),
       data: {turbo_frame: TrafficController::FRAME, turbo_action: "advance", **@attrs.fetch(:data, {})},
       **@attrs.except(:data), &block
     )

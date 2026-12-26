@@ -6,54 +6,53 @@
 # two of them would draw requests that nobody made.
 #
 # The toggles above are the legend AND the filter, each with its number, so no
-# color has to be read alone.
+# color has to be read alone. The bar under the pointer is read out in the
+# header, where the text never covers the bars beside it.
 class Components::Traffic::ResponseCard < Components::Base
+  PLOT_ACTIONS = "pointerover->traffic-chart#show click->traffic-chart#show pointerleave->traffic-chart#clear"
+
   def initialize(data:)
     @data = data
   end
 
   def view_template
-    render Components::UI::SectionCard.new(title: "Requests by response") do
-      div(class: "p-3.5 flex flex-col gap-4") do
-        toggles
-        @data.empty? ? nothing : chart
+    div(data: {controller: "traffic-chart"}) do
+      render(Components::UI::SectionCard.new(title: "Requests by response").with_action { readout }) do
+        div(class: "p-3.5 flex flex-col gap-3.5") do
+          toggles
+          @data.empty? ? nothing : chart
+        end
       end
     end
   end
 
   private
 
+  def readout
+    span(data: {traffic_chart_target: "readout"}, class: "text-[12px] text-right text-voodu-text-2 tabular-nums")
+  end
+
   def toggles
-    div(class: "grid grid-cols-2 vmd:flex vmd:flex-wrap gap-2") do
-      @data.responses.each { |row| toggle(row) }
-    end
+    div(class: "grid grid-cols-2 vmd:flex vmd:flex-wrap gap-1.5 vmd:gap-2") { @data.responses.each { |row| toggle(row) } }
   end
 
   def toggle(row)
     render Components::Traffic::Link.new(
       query: @data.toggle(:response, row.value), "aria-pressed": row.selected.to_s, role: "button",
       class: tokens(
-        "flex flex-col gap-1 px-3 py-2 vmd:min-w-[150px] no-underline border transition-colors",
+        "flex flex-wrap items-center gap-x-2 px-2.5 py-1.5 min-h-11 vmd:min-h-8 text-[12px] tabular-nums no-underline border transition-colors",
         row.selected ? "border-voodu-accent-line bg-voodu-accent-dim" : "border-voodu-border hover:bg-voodu-surface-2",
         ("opacity-55" if row.dimmed)
       )
     ) do
-      span(class: "inline-flex items-center gap-1.5 text-[11.5px] text-voodu-text-2") do
-        span(class: "w-2 h-2 shrink-0", style: "background: #{TrafficPageData::RESPONSES.fetch(row.value).last}")
-        plain row.label
-      end
-      span(class: "text-[13px] text-voodu-text tabular-nums") do
-        plain @data.number(row.count)
-        span(class: "text-voodu-muted") { " · #{@data.percent(row.share)}" }
-      end
+      span(class: "w-2 h-2 shrink-0", style: "background: #{TrafficPageData::RESPONSES.fetch(row.value).last}")
+      span(class: "text-voodu-text-2") { row.label }
+      span(class: "font-medium text-voodu-text") { @data.number(row.count) }
+      span(class: "text-voodu-muted") { @data.percent(row.share) }
     end
   end
 
-  def nothing
-    p(class: "m-0 h-[200px] flex items-center justify-center text-center text-[13px] text-voodu-muted") do
-      @data.filtered? ? "No requests match these filters in the #{@data.range.label}." : "No requests in the #{@data.range.label}."
-    end
-  end
+  def nothing = render(Components::Traffic::Empty.new(data: @data, icon: :ChartBarOutline, height: "h-[225px]"))
 
   def chart
     div(class: "flex gap-2") do
@@ -72,32 +71,24 @@ class Components::Traffic::ResponseCard < Components::Base
   end
 
   def plot
-    div(role: "img", "aria-label": summary, class: "relative flex items-stretch h-[200px] border-b border-voodu-border-2") do
+    div(role: "img", "aria-label": summary, data: {action: PLOT_ACTIONS}, class: "relative flex items-stretch h-[200px] border-b border-voodu-border-2") do
       [0, 50].each { |top| div(class: "absolute inset-x-0 border-t border-voodu-border pointer-events-none", style: "top: #{top}%") }
 
-      @data.bars.each_with_index { |bar, index| column(bar, index) }
+      @data.bars.each { |bar| column(bar) }
     end
   end
 
   # The whole column takes the pointer, not only the painted part: a quiet hour
   # is three pixels high and still has something to say.
-  def column(bar, index)
-    div(
-      class: tokens("traffic-bar flex-1 min-w-0 flex flex-col-reverse px-px vmd:px-[2px] hover:bg-voodu-hover", edge(index)),
-      data: {tooltip: bar[:title]}
-    ) do
+  def column(bar)
+    div(class: "relative flex-1 min-w-0 flex flex-col-reverse items-center hover:bg-voodu-surface-3", data: {readout: bar[:title]}) do
       bar[:parts].each do |part|
-        div(class: "traffic-bar-part shrink-0", style: "height: #{part[:height].round(2)}%; background: #{part[:color]}")
+        div(
+          class: "traffic-bar-part shrink-0 w-2/3 vmd:w-[56%] max-w-6",
+          style: "height: #{part[:height].round(2)}%; background: #{part[:color]}"
+        )
       end
     end
-  end
-
-  # A label centered on the first or the last bar would leave the card.
-  def edge(index)
-    third = @data.bars.size / 3
-    return "tooltip-start" if index < third
-
-    "tooltip-end" if index >= @data.bars.size - third
   end
 
   def time_axis

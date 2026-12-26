@@ -1583,5 +1583,5 @@ input[type="search"]::-webkit-search-results-decoration {
  * A gap between stacked parts (the card's own surface, so it holds in both
  * themes) keeps two families apart without relying on their colors. */
 .traffic-bar-part + .traffic-bar-part {
-  border-bottom: 1px solid var(--voodu-surface);
+  border-bottom: 2px solid var(--voodu-surface);
 }

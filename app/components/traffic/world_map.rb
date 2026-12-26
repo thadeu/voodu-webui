@@ -57,7 +57,7 @@ class Components::Traffic::WorldMap < Components::Base
       data: {
         action: "mousemove->traffic-map#show click->traffic-map#pick",
         name: country[:name], requests: country[:requests], visitors: country[:visitors],
-        url: traffic_path(**@data.toggle(:country, country[:code])), frame: TrafficController::FRAME
+        url: traffic_path(params: @data.toggle(:country, country[:code])), frame: TrafficController::FRAME
       }
     )
   end

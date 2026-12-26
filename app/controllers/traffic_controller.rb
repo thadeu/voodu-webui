@@ -19,7 +19,7 @@ class TrafficController < ApplicationController
   # browser runs simultaneous requests for the SAME address one at a time.
   def block
     name = params[:block].to_s
-    return redirect_to(traffic_path(**data.query)) if request.headers["Turbo-Frame"].blank?
+    return redirect_to(traffic_path(params: data.query)) if request.headers["Turbo-Frame"].blank?
 
     render Views::Traffic::Block.new(data: data, name: name), layout: false
   rescue ActiveRecord::ActiveRecordError => e

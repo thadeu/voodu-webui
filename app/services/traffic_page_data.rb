@@ -125,6 +125,8 @@ class TrafficPageData
   def filtered? = requested_filters.any?
 
   # The query string with one filter changed; the same value again removes it.
+  # Give it to a route as `params:`: `host` alone is an option of url_for, which
+  # takes it out of the query without a word.
   def toggle(dimension, value)
     current = requested_filters[dimension] == value
 
@@ -282,7 +284,7 @@ class TrafficPageData
 
   def compact(count) = number_to_human(count, precision: 3, units: {unit: "", thousand: "k", million: "M", billion: "B"}, format: "%n%u")
 
-  def size(bytes) = number_to_human_size(bytes, precision: 3)
+  def size(bytes) = bytes.to_i.zero? ? "0 B" : number_to_human_size(bytes, precision: 3)
 
   def percent(share) = MetricFormat.percent(share * 100.0)
 
@@ -398,8 +400,12 @@ class TrafficPageData
       ratio(slot[family].to_i, slot.values.sum)
     }
 
+    # The rate of no requests is not zero: there is nothing to have a rate.
+    known = grid.values.any? { |slot| slot.values.sum.positive? }
+
     {
-      label: "#{family} rate", value: percent(share), title: percent(share), delta: rate_change(share, before),
+      label: "#{family} rate", value: known ? percent(share) : "–", title: known ? percent(share) : "No requests",
+      delta: (rate_change(share, before) if known),
       color: color_of(family), points: points(values) { |value| percent(value) }
     }
   end

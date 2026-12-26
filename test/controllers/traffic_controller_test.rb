@@ -20,7 +20,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   teardown { clear_traffic }
 
   def block(name, **params)
-    get traffic_block_path(server_key: @key, block: name, **params), headers: {"Turbo-Frame" => "traffic-#{name}"}
+    get traffic_block_path(server_key: @key, block: name, params: params), headers: {"Turbo-Frame" => "traffic-#{name}"}
 
     assert_response :success, name
     response.body
@@ -62,11 +62,81 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
     assert_no_match "/other", block("path", country: "BR")
   end
 
+  # `host` is also an option of url_for: passed as a keyword it disappears, and
+  # the blocks answer for every site under a filter that says one.
+  test "no filter is lost on the way to a block, to a link or back to the page" do
+    filters = {
+      host: "a.example.com", country: "BR", response: "5xx", path: "/x", ip: "198.51.100.9",
+      browser: "curl", os: "Linux", device: "bot"
+    }
+
+    assert_equal TrafficPageData::FILTER_LABELS.keys.sort, filters.keys.sort
+
+    query_of = ->(url) { Rack::Utils.parse_query(URI(url).query).symbolize_keys }
+
+    get traffic_path(server_key: @key, params: filters)
+    page = Nokogiri::HTML5(response.body)
+
+    BLOCKS.each { |name| assert_equal filters, query_of.call(page.at_css("#traffic-#{name}")["src"]), name }
+    assert_equal filters.except(:path), query_of.call(page.at_css("a[aria-label^='Remove filter Path']")["href"])
+
+    get traffic_block_path(server_key: @key, block: "hosts", params: filters)
+    assert_equal filters, query_of.call(response.location)
+  end
+
+  test "the numbers of one host are the numbers of that host" do
+    record_traffic(@server, traffic_line("b", at: 1.hour.ago, host: "api.example.com", path: "/only-api"))
+
+    get traffic_path(server_key: @key, params: {host: "api.example.com"})
+    source = Nokogiri::HTML5(response.body).at_css("#traffic-path")["src"]
+    get source, headers: {"Turbo-Frame" => "traffic-path"}
+
+    assert_match "/only-api", response.body
+    assert_no_match "/checkout", response.body
+  end
+
   test "a filter click replaces only the shell" do
     get traffic_path(server_key: @key, country: "BR"), headers: {"Turbo-Frame" => "traffic"}
 
     assert_select "turbo-frame#traffic", 1
     assert_select "main", 0
+  end
+
+  # "Nothing here" and "your filter hides it" need different next steps.
+  test "every block without data says why, and only a filter offers a way out" do
+    BLOCKS.excluding("notices", "filters", "kpis").each do |name|
+      with_filter = Nokogiri::HTML5.fragment(block(name, host: "nobody.example.com", country: "JP"))
+
+      # A list keeps its own values when the page is filtered by it.
+      next if name == "hosts" || name == "places"
+
+      assert_match "No requests match these filters", with_filter.text, name
+      assert_equal traffic_path(server_key: @key), with_filter.css("a").find { |a| a.text == "Clear filters" }["href"], name
+    end
+
+    record_traffic(servers(:gamma), traffic_line("g", at: 1.hour.ago))
+    TrafficRequest.where(server_id: @server.id).delete_all
+
+    BLOCKS.excluding("notices", "filters", "kpis").each do |name|
+      text = Nokogiri::HTML5.fragment(block(name)).text
+
+      assert_match "No requests in the last 24 hours", text, name
+      assert_no_match "Clear filters", text, name
+    end
+  end
+
+  test "no request at all has no rate, and no flat line pretending to be data" do
+    html = Nokogiri::HTML5.fragment(block("kpis", host: "nobody.example.com"))
+
+    assert_equal ["0", "0", "0 B", "–", "–"], html.css("[aria-label]").map(&:text)
+    assert_empty html.css("svg")
+  end
+
+  test "each bar can be read out" do
+    readouts = Nokogiri::HTML5.fragment(block("responses")).css("[data-readout]").map { |bar| bar["data-readout"] }
+
+    assert_equal 24, readouts.size
+    assert_equal 1, readouts.count { |text| text.include?("· 1 request") }
   end
 
   test "one block that fails says so in its own frame" do

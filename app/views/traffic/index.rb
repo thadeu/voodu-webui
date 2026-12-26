@@ -38,6 +38,6 @@ class Views::Traffic::Index < Views::Base
   # itself is what the tick reloads. With blocks, a `src` here would only make
   # Turbo fetch the shell twice on every visit.
   def reload
-    @data.ever_recorded? ? {} : {src: traffic_path(**@data.query)}
+    @data.ever_recorded? ? {} : {src: traffic_path(params: @data.query)}
   end
 end

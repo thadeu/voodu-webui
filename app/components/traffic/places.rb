@@ -9,8 +9,8 @@ class Components::Traffic::Places < Components::Base
 
   def view_template
     div(class: "grid grid-cols-1 xl:grid-cols-3 gap-4") do
-      div(class: "xl:col-span-2 min-w-0") { render Components::Traffic::WorldMap.new(data: @data) }
-      div(class: "min-w-0") { render Components::Traffic::CountryList.new(data: @data) }
+      div(class: "xl:col-span-2 min-w-0 [&>section]:h-full") { render Components::Traffic::WorldMap.new(data: @data) }
+      div(class: "min-w-0 [&>section]:h-full") { render Components::Traffic::CountryList.new(data: @data) }
     end
   end
 end

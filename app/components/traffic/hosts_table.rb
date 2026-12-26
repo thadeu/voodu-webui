@@ -14,16 +14,12 @@ class Components::Traffic::HostsTable < Components::Base
 
   def view_template
     render Components::UI::SectionCard.new(title: "Hosts") do
-      rows.any? ? hosts : nothing
+      rows.any? ? hosts : render(Components::Traffic::Empty.new(data: @data, icon: :ServerStackOutline))
       more if hidden_count.positive?
     end
   end
 
   private
-
-  def nothing
-    p(class: "m-0 px-3.5 py-4 text-[12.5px] text-voodu-muted") { "Nothing recorded in this range." }
-  end
 
   def hosts
     table(class: "w-full table-fixed border-collapse text-[12.5px] tabular-nums") do
