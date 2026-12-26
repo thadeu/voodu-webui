@@ -57,6 +57,18 @@ class Org < ApplicationRecord
   normalizes :timezone, with: ->(v) { v.to_s.strip.presence }
   validate :timezone_is_a_known_zone
 
+  # use_waf! — writes the mode of Traffic WAF and the address this console is
+  # being used from, which never goes through the rules (WafDocument).
+  #
+  # With no mode it is the first rule somebody saves: the WAF starts, because a
+  # rule that does nothing in silence is worse than a switch to look for. An
+  # "off" that somebody chose stays.
+  def use_waf!(console_host:, mode: nil)
+    hosts = [console_host, *waf["hosts"]].compact_blank.uniq.first(5)
+
+    update!(waf: waf.merge("mode" => mode || waf["mode"].presence || "block", "hosts" => hosts))
+  end
+
   # to_param — URLs use the opaque short_id (shorter than the uuid, still
   # non-guessable). The route constraint (M1) matches the 8-char shape.
   def to_param

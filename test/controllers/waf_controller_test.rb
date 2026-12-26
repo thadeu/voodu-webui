@@ -1,0 +1,210 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "traffic_test_helper"
+require "waf_test_helper"
+
+class WafControllerTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
+  include TrafficTestHelper
+  include WafTestHelper
+
+  fixtures :all
+
+  setup do
+    clear_traffic
+    @org = orgs(:acme)
+    @alpha = servers(:alpha)
+    @key = @alpha.key
+  end
+
+  teardown { clear_traffic }
+
+  def block(name)
+    get waf_block_path(server_key: @key, block: name), headers: {"Turbo-Frame" => "waf-#{name}"}
+
+    assert_response :success
+    Nokogiri::HTML5.fragment(response.body)
+  end
+
+  def rule_fields(**changes)
+    {
+      name: "Admin", action_name: "block", scope: "all", ends: "never", save: "trial",
+      when: {"0" => {field: "path", op: "starts_with", text: "/admin"}}
+    }.merge(changes)
+  end
+
+  def create(**changes) = post(waf_rules_path(server_key: @key), params: rule_fields(**changes))
+
+  test "the page opens empty, with a frame for each block" do
+    get waf_path(server_key: @key)
+
+    assert_response :success
+    %w[stats protections rules latest].each { |name| assert_select "turbo-frame#waf-#{name}[loading=lazy]" }
+    assert_match "No rules yet", block("rules").text
+    assert_match "No request matched a rule", block("latest").text
+  end
+
+  test "the first rule starts the WAF, records only, and goes to every server" do
+    assert_enqueued_jobs(@org.servers.count, only: TrafficSyncServerJob) { create }
+
+    @org.reload
+    assert_redirected_to waf_path(server_key: @key)
+    assert_equal ["block", ["www.example.com"]], @org.waf.values_at("mode", "hosts")
+    assert_equal ["block", "record"], [@org.waf_rules.first.action, @org.waf_rules.first.effective_action]
+  end
+
+  test "blocking right away is the other button" do
+    create(save: "now")
+
+    assert_equal "block", @org.waf_rules.first.effective_action
+  end
+
+  test "a new rule does not undo an Off that somebody chose" do
+    patch waf_path(server_key: @key), params: {mode: "off"}
+    create
+
+    assert_equal "off", @org.reload.waf["mode"]
+  end
+
+  test "a wrong rule comes back with the reason and is not saved" do
+    create(when: {"0" => {field: "ip", op: "is", text: "10.0.0.999"}})
+
+    assert_response :unprocessable_entity
+    assert_match "is not an IP address", response.body
+    assert_select "input[name='when[0][text]'][value='10.0.0.999']"
+    assert_equal 0, @org.waf_rules.count
+  end
+
+  test "the test answers in its frame and saves nothing" do
+    record_traffic(@alpha, traffic_line("a", at: 1.hour.ago, path: "/admin/x"), traffic_line("b", at: 1.hour.ago))
+
+    post test_waf_rules_path(server_key: @key), params: rule_fields
+
+    assert_select "turbo-frame#waf-test", text: /1of 2 requests match/
+    assert_equal 0, WafRule.count
+  end
+
+  test "a half-typed rule tests as a hint" do
+    post test_waf_rules_path(server_key: @key), params: rule_fields(when: {"0" => {field: "path", op: "is", text: "admin"}})
+
+    assert_response :success
+    assert_match "must start with /", response.body
+  end
+
+  test "a switch turns a rule off and answers with its block" do
+    rule = waf_rule(@org)
+
+    patch toggle_waf_rule_path(server_key: @key, id: rule.id), headers: {"Turbo-Frame" => "waf-rules"}
+
+    assert_redirected_to waf_block_path(server_key: @key, block: "rules")
+    assert_not rule.reload.enabled?
+  end
+
+  test "a protection goes from off to recording to blocking" do
+    patch waf_protection_path(server_key: @key, key: "scanner_paths"), params: {enabled: "1"}
+    rule = @org.waf_rules.first
+    assert_equal "record", rule.effective_action
+    assert_match "Start blocking", block("protections").text
+
+    patch enforce_waf_rule_path(server_key: @key, id: rule.id)
+
+    assert_equal "block", rule.reload.effective_action
+    assert_no_match "Start blocking", block("protections").text
+
+    patch waf_protection_path(server_key: @key, key: "nothing"), params: {enabled: "1"}
+    assert_response :not_found
+  end
+
+  test "the order can be changed, and stops at the ends" do
+    a, b = %w[a b].map { |name| waf_rule(@org, name: name) }
+    names = -> { @org.waf_rules.reload.map(&:name) }
+
+    patch move_waf_rule_path(server_key: @key, id: b.id), params: {to: "up"}
+    assert_equal %w[b a], names.call
+
+    patch move_waf_rule_path(server_key: @key, id: a.id), params: {to: "down"}
+    assert_equal %w[b a], names.call
+  end
+
+  test "saved here is never shown as running there" do
+    create
+    setting = TrafficSetting.for_update(@alpha)
+    status = -> {
+      get waf_status_path(server_key: @key)
+      Nokogiri::HTML5.fragment(response.body).text
+    }
+
+    setting.answered!({"waf" => {"version" => 0}})
+    assert_match(/alpha.*Sending the rules/m, status.call)
+
+    setting.waf_note!({"error" => "rule x: bad", "failed" => WafDocument.new(Server.find(@alpha.id)).digest})
+    assert_match(/Refused: rule x: bad.*Try again/m, status.call)
+    assert_no_match "Applied on", status.call
+
+    post retry_waf_path(server_key: @key), params: {server: @alpha.key}
+    assert_nil setting.reload.status["waf"]["error"]
+  end
+
+  test "turned off on the server says so, and a person can undo it" do
+    create
+    setting = TrafficSetting.for_update(@alpha)
+    setting.answered!({"waf" => {"version" => 1, "turned_off" => true}})
+    setting.waf_note!({"sent" => {"version" => 1, "digest" => WafDocument.new(Server.find(@alpha.id)).digest}, "tried" => 1})
+
+    get waf_status_path(server_key: @key)
+    assert_match "Turned off on the server", response.body
+
+    post turn_on_waf_path(server_key: @key), params: {server: @alpha.key}
+    assert setting.reload.payload["waf_turn_on"]
+  end
+
+  test "Analytics offers a rule about what is filtered, when a rule can say it" do
+    record_traffic(@alpha, traffic_line("a", at: 1.hour.ago))
+
+    get traffic_path(server_key: @key, params: {country: "NL", host: "shop.example.com"})
+    href = css_select("a").find { |link| link.text == "Create WAF rule" }["href"]
+    get href
+    assert_select "input[value='Netherlands']"
+
+    [{response: "4xx"}, {browser: "Chrome"}, {}].each do |filters|
+      get traffic_path(server_key: @key, params: filters)
+      assert_no_match "Create WAF rule", response.body
+    end
+  end
+
+  test "a rule of another org does not exist here" do
+    rule = waf_rule(orgs(:globex))
+
+    [[:get, edit_waf_rule_path(server_key: @key, id: rule.id)], [:delete, waf_rule_path(server_key: @key, id: rule.id)],
+      [:patch, enforce_waf_rule_path(server_key: @key, id: rule.id)]].each { |verb, path| public_send(verb, path) }
+
+    assert WafRule.exists?(rule.id)
+  end
+
+  test "a member reads the rules and changes none" do
+    rule = waf_rule(@org, name: "Admin", trial: true)
+    sign_in_as(email: users(:contractor).email)
+
+    get waf_path(server_key: @key)
+    assert_response :success
+    assert_no_match "New rule", response.body
+    assert_select "button[name=mode]", false
+
+    list = block("rules")
+    assert_match "Admin", list.text
+    assert_empty list.css("form, a[href*=edit]")
+
+    create
+    patch waf_path(server_key: @key), params: {mode: "off"}
+    patch waf_protection_path(server_key: @key, key: "attack_tools"), params: {enabled: "1"}
+    patch toggle_waf_rule_path(server_key: @key, id: rule.id)
+    patch enforce_waf_rule_path(server_key: @key, id: rule.id)
+    delete waf_rule_path(server_key: @key, id: rule.id)
+    post test_waf_rules_path(server_key: @key), params: rule_fields
+    get new_waf_rule_path(server_key: @key)
+    assert_response :redirect
+
+    assert_equal [[rule.id], true, true, {}], [@org.waf_rules.reload.ids, rule.reload.enabled?, rule.trial?, @org.reload.waf]
+  end
+end

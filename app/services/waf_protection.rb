@@ -48,7 +48,7 @@ class WafProtection
     return rule.tap { rule.update!(enabled: true) } if rule
 
     org.waf_rules.create!(payload: {
-      "name" => definition.name, "action" => definition.action, "when" => definition.conditions,
+      "name" => definition.name, "action" => definition.action,
       "protection" => key, "trial_since" => now.utc.iso8601
     })
   end

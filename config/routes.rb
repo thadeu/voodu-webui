@@ -347,10 +347,33 @@ Rails.application.routes.draw do
     get "/traffic", to: "traffic#index", as: :traffic
     get "/traffic/settings", to: "traffic_settings#show", as: :traffic_settings
     patch "/traffic/settings", to: "traffic_settings#update"
-    get "/traffic/settings/status", to: "traffic_settings#status", as: :traffic_settings_status
+    get "/traffic/settings/status", to: "traffic_settings#sync_status", as: :traffic_settings_status
     post "/traffic/settings/retry", to: "traffic_settings#retry_sync", as: :retry_traffic_settings
     post "/traffic/settings/forget", to: "traffic_settings#forget", as: :forget_traffic
     delete "/traffic/settings/data", to: "traffic_settings#clear", as: :clear_traffic
+
+    # Traffic WAF: the rules that run on the servers before a request reaches
+    # an app. The page is a shell of frames too.
+    get "/traffic/waf", to: "waf#index", as: :waf
+    patch "/traffic/waf", to: "waf#update"
+    get "/traffic/waf/status", to: "waf#sync_status", as: :waf_status
+    post "/traffic/waf/retry", to: "waf#retry_sync", as: :retry_waf
+    post "/traffic/waf/turn_on", to: "waf#turn_on", as: :turn_on_waf
+    patch "/traffic/waf/protections/:key", to: "waf#protection", as: :waf_protection
+    get "/traffic/waf/blocks/:block", to: "waf#block", as: :waf_block,
+      constraints: {block: /stats|protections|rules|latest/}
+
+    resources :waf_rules, path: "traffic/waf/rules", only: [:new, :create, :edit, :update, :destroy] do
+      member do
+        patch :toggle
+        patch :enforce
+        patch :try_out
+        patch :move
+      end
+      # PATCH too: the form of a saved rule carries _method=patch.
+      match :test, on: :collection, via: [:post, :patch]
+    end
+
     get "/traffic/blocks/:block", to: "traffic#block", as: :traffic_block,
       constraints: {block: /#{%w[notices filters kpis responses places hosts path ip browser os device].join("|")}/}
 

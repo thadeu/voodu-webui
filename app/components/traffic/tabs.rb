@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-# Components::Traffic::Tabs — the pages of Traffic. Who may see only the first
-# one gets no tabs at all.
+# Components::Traffic::Tabs — the pages of Traffic that this person may open.
 class Components::Traffic::Tabs < Components::Base
   # key => [label, route, capability]
   PAGES = {
     analytics: ["Analytics", :traffic_path, nil],
+    waf: ["WAF", :waf_path, nil],
     settings: ["Configurations", :traffic_settings_path, :manage_traffic]
   }.freeze
 
@@ -14,8 +14,6 @@ class Components::Traffic::Tabs < Components::Base
   end
 
   def view_template
-    return if pages.one?
-
     nav(class: "flex items-stretch gap-5 border-b border-voodu-border overflow-x-auto scrollbar-hidden", "aria-label": "Traffic") do
       pages.each { |key, (label, route, _)| tab(key, label, public_send(route)) }
     end

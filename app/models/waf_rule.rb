@@ -57,7 +57,11 @@ class WafRule < ApplicationRecord
 
   def limit = rule_limit
 
-  def conditions = @conditions ||= Array(payload["when"]).map { |condition| WafCondition.from(condition) }
+  # A ready-made protection keeps its conditions in WafProtection, so a better
+  # list needs no change here.
+  def conditions
+    @conditions ||= Array(WafProtection.find(protection)&.conditions || payload["when"]).map { |condition| WafCondition.from(condition) }
+  end
 
   def payload=(value)
     @conditions = nil

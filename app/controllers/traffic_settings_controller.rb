@@ -13,7 +13,7 @@ class TrafficSettingsController < ApplicationController
 
   def show = render_page
 
-  def status
+  def sync_status
     render Views::Traffic::SyncStatus.new(form: form), layout: false
   end
 

@@ -12,6 +12,7 @@ class Components::Traffic::FilterBar < Components::Base
       render Components::Traffic::Block.new(name: "filters", data: @data)
       chips
       clear if @data.filtered?
+      create_rule if allowed?(:manage_waf) && rule_filters.any?
     end
 
     set_aside if @data.inactive_filters.any?
@@ -46,6 +47,25 @@ class Components::Traffic::FilterBar < Components::Base
       query: @data.query({}),
       class: "inline-flex items-center h-9 px-1 text-[12.5px] text-voodu-link hover:underline"
     ) { "Clear filters" }
+  end
+
+  # What a rule can say. A response or a system is a result, not a reason.
+  def rule_filters
+    filters = @data.filters.slice(:path, :ip, :country, :browser)
+    filters = filters.except(:browser) if WafRuleForm.agent_word(filters[:browser]).nil?
+
+    filters.any? ? filters.merge(@data.filters.slice(:host)) : {}
+  end
+
+  def create_rule
+    a(
+      href: new_waf_rule_path(params: rule_filters), data: {turbo_frame: "_top"},
+      class: "inline-flex items-center justify-center gap-1.5 h-10 vmd:h-9 px-3 vmd:ml-auto text-[12.5px] no-underline " \
+             "border border-voodu-border bg-voodu-surface text-voodu-text hover:bg-voodu-surface-2"
+    ) do
+      render Icon::ShieldCheckOutline.new(class: "w-3.5 h-3.5")
+      plain "Create WAF rule"
+    end
   end
 
   def set_aside

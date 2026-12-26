@@ -199,6 +199,16 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
   touched to `TrafficSetting#payload["wanted"]`; the job lays it over what the
   server reports and sends it. Deletions (`TrafficErasure`) stay pending until
   the server confirms, then clean this side once more.
+- **WAF** (`/traffic/waf`; everybody reads, `manage_waf` changes). Rules live here
+  (`WafRule`, the mode in `Org#waf`) and `WafDocument` is what one server gets.
+  `TrafficSyncServerJob` sends it, and `WafSync` says where it is: never show a
+  rule as running from what is saved here.
+  - `WafCondition#match?` must agree with the Go plugin. The cases are shared
+    (`waf_cases.json`, a copy of the one in voodu-caddy): change both.
+  - A rule that can hurt starts on trial (`trial_since`): it is sent as `record`.
+    A limit on trial is not sent, `WafTest` counts it on the stored requests.
+  - `waf_seen` is the list of rules that only recorded (",id,id"); `waf`/`waf_rule`
+    is the one that decided.
 - A filter goes to a route as `params:`. `host:` as a keyword is an option of
   `url_for` and leaves the query without a word.
 

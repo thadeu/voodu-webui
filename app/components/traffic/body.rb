@@ -55,7 +55,7 @@ class Components::Traffic::Body < Components::Base
 
   def foot
     p(class: "m-0 text-[11.5px] leading-relaxed text-voodu-muted") do
-      plain(@data.stores_ips? ? "Client IPs are deleted #{@data.ip_hours} hours after the request. " : "Client IPs are not stored. ")
+      plain(@data.stores_ips? ? "Client IPs are deleted #{@data.ip_hours} #{"hour".pluralize(@data.ip_hours)} after the request. " : "Client IPs are not stored. ")
       a(href: "https://db-ip.com", target: "_blank", rel: "noopener", class: "text-voodu-link hover:underline") { "IP geolocation by DB-IP" }
     end
   end

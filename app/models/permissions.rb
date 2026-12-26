@@ -50,6 +50,8 @@ class Permissions
     read_traffic_ips: :admin,
     # Retention, trusted proxies and the redirect of every site on the box.
     manage_traffic: :admin,
+    # A rule can take a site down for everybody.
+    manage_waf: :admin,
     manage_dashboards: :admin,
     grant_server: :admin,
 
