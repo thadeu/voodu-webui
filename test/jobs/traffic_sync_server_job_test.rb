@@ -50,6 +50,29 @@ class TrafficSyncServerJobTest < ActiveSupport::TestCase
     assert setting.silent?
   end
 
+  # The alerts are evaluated by the same three threads.
+  test "a server that is down is not waited for as long as a change is" do
+    TrafficSetting.create!(server: @server, payload: {"wanted" => {"ip_hours" => 1}})
+    stub_request(:get, URL).to_timeout
+    assert_equal [Voodu::Client::DEFAULT_TIMEOUT], waits { sync }
+
+    answer(200, status: "ok", data: {settings: {enabled: true}})
+    answer_put(200, status: "ok", data: {enabled: true, ip_hours: 1})
+    assert_equal [Voodu::Client::DEFAULT_TIMEOUT, 30], waits { sync }
+  end
+
+  # The timeout of each client that the block opens.
+  def waits
+    seen = []
+    Voodu::Client.define_singleton_method(:new) { |*args, **options|
+      super(*args, **options).tap { |client| seen << client.instance_variable_get(:@timeout) }
+    }
+    yield
+    seen
+  ensure
+    Voodu::Client.singleton_class.remove_method(:new)
+  end
+
   test "what the operator chose here wins over what the server reports" do
     TrafficSetting.create!(server: @server, payload: {"wanted" => {"ip_hours" => 1}})
     answer(200, status: "ok", data: {settings: {enabled: true, ip_hours: 24, request_days: 3}})

@@ -16,30 +16,31 @@ class TrafficSyncServerJob < ApplicationJob
   # and the older one could arrive last.
   limits_concurrency to: 1, key: ->(server_id) { server_id }, duration: 3.minutes
 
-  # The router reloads before it answers a change.
-  TIMEOUT = 30
+  # The router reloads before it answers a change. The first question gets the
+  # short default instead: a server that is down is asked every minute, and the
+  # same few threads evaluate the alerts.
+  CHANGE_TIMEOUT = 30
 
   def perform(server_id)
     server = Server.find_by(id: server_id)
     return if server.nil?
 
-    sync(server, Voodu::Client.new(server, timeout: TIMEOUT))
-  end
-
-  # The testable core; `client` is injected.
-  def sync(server, client)
     setting = TrafficSetting.for_update(server)
 
-    return unless ask(setting, client)
+    return unless ask(setting, Voodu::Client.new(server))
 
+    send_changes(setting, Voodu::Client.new(server, timeout: CHANGE_TIMEOUT))
+  end
+
+  private
+
+  def send_changes(setting, client)
     push(setting, client)
     WafSync.new(setting).run(client)
     TrafficErasure.new(setting).run(client)
   rescue Voodu::Client::Error => e
-    Rails.logger.warn("[traffic] sync of server #{server.id} stopped: #{e.class}")
+    Rails.logger.warn("[traffic] sync of server #{setting.server_id} stopped: #{e.class}")
   end
-
-  private
 
   def ask(setting, client)
     setting.answered!(client.traffic)
