@@ -28,6 +28,7 @@ class Components::Alerts::FiringCard < Components::Base
       div(class: "flex flex-col gap-0.5 min-w-0") do
         div(class: "text-[13px] font-semibold text-voodu-text") { @event.rule_name }
         div(class: "text-[11.5px] font-voodu-mono text-voodu-text-2 truncate") { @event.target_label }
+        div(class: "text-[11.5px] text-voodu-text-2 break-words") { @event.details_text } if @event.details.any?
         div(class: "text-[11.5px] text-voodu-muted") do
           plain "firing for #{Server.humanize_uptime(@event.duration_seconds)}"
           plain " · started #{ago(@event.started_at)}"
@@ -45,14 +46,23 @@ class Components::Alerts::FiringCard < Components::Base
     rule = @event.alert_rule
 
     div(class: "flex items-center gap-1.5 mt-1.5") do
-      pill_link(
-        rule ? metrics_path(rule.metrics_link_params) : metrics_path,
-        "Open metrics for #{@event.target_label}", :ChartBarOutline, "Open metrics"
-      )
+      source_link(rule)
       if rule
         pill_link(edit_alert_rule_path(rule, return_to: alerts_path), "Edit #{rule.name}", :PencilSquareOutline, "Open rule")
       end
     end
+  end
+
+  def source_link(rule)
+    if @event.metric_kind.in?(AlertRule::TRAFFIC_KINDS)
+      filters = {host: @event.details["host"], response: ("5xx" if @event.metric_kind == "traffic_5xx_rate")}.compact
+      return pill_link(traffic_path(params: filters), "Open traffic of #{@event.target_label}", :GlobeAltOutline, "Open traffic")
+    end
+
+    pill_link(
+      rule ? metrics_path(rule.metrics_link_params) : metrics_path,
+      "Open metrics for #{@event.target_label}", :ChartBarOutline, "Open metrics"
+    )
   end
 
   def pill_link(href, title, icon, label)

@@ -101,6 +101,11 @@ class AlertsPageData
     end.sort_by { |t| [t[:server], t[:scope], t[:name]] }
   end
 
+  # {server_id => hosts with traffic}, for the rules that watch one site.
+  def sites
+    @sites ||= servers.to_h { |server| [server.id, TrafficHour.for_servers([server]).distinct.pluck(:host).without("other").sort] }
+  end
+
   # servers — the org's servers, for the rule form's server-picker (host target
   # per server) + labeling which server each rule watches.
   def servers

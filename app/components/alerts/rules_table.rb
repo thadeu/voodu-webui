@@ -105,6 +105,8 @@ class Components::Alerts::RulesTable < Components::Base
   # deployment's chart. Plain anchor: it sits inside the alerts-live
   # frame (target=_top), so it navigates the whole page as intended.
   def metrics_link(rule)
+    return traffic_link(rule) if rule.traffic_kind?
+
     render Components::UI::Button.new(
       variant: :ghost, size: :sm, tag: :a,
       # server_key → the TARGET server's /metrics (M3: a rule may watch a server
@@ -114,6 +116,16 @@ class Components::Alerts::RulesTable < Components::Base
     ) do
       render Icon::ChartBarOutline.new(class: "w-3.5 h-3.5")
       span(class: "hidden vmd:inline") { "Metrics" }
+    end
+  end
+
+  def traffic_link(rule)
+    render Components::UI::Button.new(
+      variant: :ghost, size: :sm, tag: :a, title: "Open traffic of #{rule.target_label}",
+      href: traffic_path(server_key: rule.server.key, params: {host: rule.site}.compact)
+    ) do
+      render Icon::GlobeAltOutline.new(class: "w-3.5 h-3.5")
+      span(class: "hidden vmd:inline") { "Traffic" }
     end
   end
 

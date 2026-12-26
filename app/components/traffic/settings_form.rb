@@ -19,6 +19,7 @@ class Components::Traffic::SettingsForm < Components::Base
       what_to_count
       storage
       proxy
+      alerts
       country_database
       save_bar
     end
@@ -67,6 +68,22 @@ class Components::Traffic::SettingsForm < Components::Base
         "Answers 308 to every http:// address of a site with TLS. Visitors who already came by HTTPS through " \
         "Cloudflare are never redirected, so its Flexible mode does not loop."
       )
+    end
+  end
+
+  def alerts
+    group("Alerts", "Sent to the destinations of your Alerts page, where you can also change the numbers.") do
+      toggle("alert_5xx", "For each host with at least 20 requests in the period.")
+      toggle("alert_spike", "Compared with the same hour of the last 7 days. It needs 3 days of history.")
+      toggle("alert_waf", "Shows the top rule and the top country.")
+      no_destinations if Current.org && Current.org.alert_destinations.enabled.none?
+    end
+  end
+
+  def no_destinations
+    p(class: "m-0 px-3.5 py-3 text-[12.5px] text-voodu-amber") do
+      plain "There is no destination yet, so an alert only shows on the Alerts page. "
+      a(href: alerts_path(tab: "destinations"), class: "text-voodu-link no-underline hover:underline") { "Add one" }
     end
   end
 

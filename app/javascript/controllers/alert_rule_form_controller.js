@@ -7,6 +7,7 @@
 //     disk  → host only (pods have no disk series in the warehouse)
 //     req_s → deployments only (ingress samples are per-deployment; the host
 //             row + non-deployment workloads dim out)
+//     a traffic metric → the Host row (each site of the server) or one site
 //     a plugin metric → the Host row of a server with that plugin
 //     a fixed-condition metric (FreeSWITCH unavailable) → no threshold: the
 //       condition inputs give way to a sentence
@@ -22,7 +23,7 @@ import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
   static targets = ["metric", "target", "targetLabel", "unit", "option", "condition", "downNote", "threshold"]
-  static values = { plugins: Object, units: Object, fixed: Array }
+  static values = { plugins: Object, traffic: Array, units: Object, fixed: Array }
 
   connect() {
     this.metricChanged()
@@ -81,7 +82,9 @@ export default class extends Controller {
       const kind = opt.dataset.kind || "deployment"
       let disabled = false
 
-      if (metric === "disk") disabled = kind !== "host"
+      if (this.trafficValue.includes(metric)) disabled = kind !== "host" && kind !== "site"
+      else if (kind === "site") disabled = true
+      else if (metric === "disk") disabled = kind !== "host"
       else if (metric === "req_s") disabled = kind !== "deployment"
       else if (this.pluginsValue[metric]) {
         const installed = (opt.dataset.plugins || "").split(" ")

@@ -26,6 +26,7 @@ class Views::AlertDestinations::Form < Views::Base
     ["{{peak}}", "peak value in the window"],
     ["{{unit}}", %(% or "req/s")],
     ["{{server}}", "server name"],
+    ["{{details}}", "traffic alerts: main path, rule, country"],
     ["{{started_at}}", "fired at (your timezone)"],
     ["{{resolved_at}}", "resolved at (blank while firing)"],
     ["{{url}}", "link to /alerts (needs APP_BASE_URL)"],

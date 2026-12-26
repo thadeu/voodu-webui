@@ -36,6 +36,34 @@ class TrafficSettingsControllerTest < ActionDispatch::IntegrationTest
 
   def wanted(server) = TrafficSetting.of(server).wanted
 
+  test "the alert switches are rules of this console, and nothing is sent" do
+    assert_no_enqueued_jobs(only: TrafficSyncServerJob) { save(alert_waf: "1") }
+
+    assert_equal "Alerts saved.", flash[:notice]
+    assert_equal [@alpha, servers(:beta)].map(&:id).sort, AlertRule.where(metric_kind: "waf_blocked").pluck(:server_id).sort & [@alpha.id, servers(:beta).id]
+    assert_empty wanted(@alpha)
+
+    save(server: @alpha, alert_waf: "0")
+    get traffic_settings_path(server_key: @key)
+    assert_select "input[name='was[alert_waf]'][value='']", 1, "one on and one off is Mixed"
+  end
+
+  test "a switch is Mixed only when the servers differ, on or off" do
+    shown = -> {
+      get traffic_settings_path(server_key: @key)
+      Nokogiri::HTML5(response.body).at_css("[name='was[https_redirect]']")["value"]
+    }
+    change = ->(server, on) { TrafficSetting.for_update(server).change!("https_redirect" => on) }
+
+    assert_equal "0", shown.call, "off on every server"
+
+    change.call(@beta, true)
+    assert_equal "", shown.call
+
+    all_org_servers.each { |server| change.call(server, true) }
+    assert_equal "1", shown.call
+  end
+
   test "a save keeps the change and sends it to each server" do
     assert_enqueued_jobs(all_org_servers.size, only: TrafficSyncServerJob) { save(ip_hours: "1") }
 

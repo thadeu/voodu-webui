@@ -211,6 +211,9 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
     that is not behind Cloudflare it would refuse everybody.
   - `waf_seen` is the list of rules that only recorded (",id,id"); `waf`/`waf_rule`
     is the one that decided.
+- **Alerts**: `TrafficAlert` gives the numbers and the details of the three Traffic
+  metrics (`AlertRule::TRAFFIC_KINDS`), and `TrafficAlertSwitches` is the Alerts
+  section of Configurations. Details go out by e-mail and webhook: never an IP.
 - A filter goes to a route as `params:`. `host:` as a keyword is an option of
   `url_for` and leaves the query without a word.
 

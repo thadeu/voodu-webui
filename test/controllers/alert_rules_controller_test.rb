@@ -331,4 +331,23 @@ class AlertRulesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, rule.threshold
     assert_equal "down for 2m", rule.condition_label
   end
+
+  test "a traffic rule can watch one site, and its alert opens Traffic" do
+    post alert_rules_path(server_key: @server.key), params: {alert_rule: {
+      name: "shop fails", metric_kind: "traffic_5xx_rate", target: "site|#{@server.id}|shop.test",
+      comparator: "gte", threshold: "5", duration_minutes: "5"
+    }}
+    rule = AlertRule.find_by!(name: "shop fails")
+    assert_equal ["site", "shop.test", nil], [rule.target_kind, rule.site, rule.target_scope]
+
+    get edit_alert_rule_path(server_key: @server.key, id: rule.id)
+    assert_select "input[name='alert_rule[target]'][value='site|#{@server.id}|shop.test']"
+
+    rule.alert_events.create!(server: @server, started_at: Time.current, threshold: 5, rule_name: rule.name, metric_kind: rule.metric_kind,
+      target_label: rule.target_label, last_value: 12, peak_value: 12, details: {"host" => "shop.test", "path" => "/checkout", "requests" => 40})
+    rule.update_columns(firing: true)
+    get alerts_path(server_key: @server.key)
+    assert_match "/checkout, 40 requests", response.body
+    assert_select "a[href*='/traffic?host=shop.test&response=5xx']"
+  end
 end

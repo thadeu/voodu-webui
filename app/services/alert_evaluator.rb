@@ -133,6 +133,7 @@ class AlertEvaluator
 
   def fire!(rule, window, last_value)
     started_at = Time.zone.at(window.first[:epoch])
+    details = rule.traffic_kind? ? traffic(rule).details : {}
     event = nil
 
     rule.transaction do
@@ -151,7 +152,8 @@ class AlertEvaluator
         threshold: rule.threshold,
         rule_name: rule.name,
         metric_kind: rule.metric_kind,
-        target_label: rule.target_label,
+        target_label: details["host"] ? "#{@server.name} · #{details["host"]}" : rule.target_label,
+        details: details,
         peak_value: worst_value(rule, window),
         last_value: last_value
       )
@@ -235,7 +237,10 @@ class AlertEvaluator
     Time.current.to_i - series.last[:epoch] > [STALE_FLOOR, cadence * STALE_CADENCES].max
   end
 
+  # A traffic reading is already about the whole window.
   def window_for(rule, series)
+    return series.last(1) if rule.traffic_kind?
+
     window_end = series.last[:epoch]
 
     series.select { |p| p[:epoch] > window_end - rule.duration_seconds }
@@ -246,6 +251,8 @@ class AlertEvaluator
   # server where cadence > duration, the window holds just the newest
   # sample and that single fresh reading is enough to act on.
   def min_samples(rule, cadence)
+    return 1 if rule.traffic_kind?
+
     expected = rule.duration_seconds.to_f / cadence
 
     [(expected * MIN_COVERAGE).ceil, 1].max
@@ -263,9 +270,12 @@ class AlertEvaluator
     when "req_s" then req_s_series(rule)
     when "fs_calls", "fs_idle_cpu" then points(query(rule, source: "fswapi", metric: rule.metric_kind))
     when "fs_down" then fs_down_series(rule)
+    when *AlertRule::TRAFFIC_KINDS then traffic(rule).series
     else []
     end
   end
+
+  def traffic(rule) = (@traffic ||= {})[rule.id] ||= TrafficAlert.new(rule, @server)
 
   def cpu_series(rule)
     source = rule.host_target? ? "system" : "pod"

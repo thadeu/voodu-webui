@@ -41,6 +41,13 @@ class AlertEvent < ApplicationRecord
     AlertRule.unit_for(metric_kind)
   end
 
+  # What a traffic alert was about, in one line: "/checkout, 340 requests".
+  def details_text
+    count = ActiveSupport::NumberHelper.number_to_delimited(details["requests"]) if details["requests"]
+
+    [details["path"], details["rule"], details["country"], ("#{count} requests" if count)].compact_blank.join(", ")
+  end
+
   # up_down? — the episode is a state (FreeSWITCH down), not a number crossing
   # a threshold: "peak" and "threshold" mean nothing for it.
   def up_down?

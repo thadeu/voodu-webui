@@ -19,11 +19,12 @@
 # General, then one per plugin with alertable metrics (AlertRule::METRIC_GROUPS). Server-side
 # model validations remain the real guard.
 class Views::AlertRules::Form < Views::Base
-  def initialize(current_path:, rule:, targets: [], servers: [], destinations: [], current_server: nil, return_to: nil)
+  def initialize(current_path:, rule:, targets: [], sites: {}, servers: [], destinations: [], current_server: nil, return_to: nil)
     @current_path = current_path
     @current_server = current_server
     @rule = rule
     @targets = targets
+    @sites = sites
     # servers — the org's servers (M3): feeds BOTH the layout sidebar list and
     # the Target select (a Host per server + that server's pods). A rule targets
     # exactly one (server, host|pod). (Pre-rename this was two params — servers
@@ -80,6 +81,7 @@ class Views::AlertRules::Form < Views::Base
         # model, so a new plugin group needs no JS change.
         alert_rule_form_plugins_value: AlertRule::PLUGIN_FOR.to_json,
         alert_rule_form_units_value: AlertRule::UNITS.to_json,
+        alert_rule_form_traffic_value: AlertRule::TRAFFIC_KINDS.to_json,
         alert_rule_form_fixed_value: AlertRule::FIXED_CONDITION_KINDS.to_json
       },
       id: "alert-rule-form",
@@ -120,7 +122,7 @@ class Views::AlertRules::Form < Views::Base
 
       field(
         label: "Sustained for",
-        hint: "Every sample in this window must breach before it fires. Whole minutes, 1 to 1440.",
+        hint: "Every sample in this window must breach before it fires. A traffic metric counts the whole window. Whole minutes, 1 to 1440.",
         error: @rule.errors[:duration_minutes].first || @rule.errors[:duration_seconds].first
       ) do
         duration_input
@@ -187,7 +189,7 @@ class Views::AlertRules::Form < Views::Base
       next unless group_available?(group)
 
       options = group[:metrics].map do |m|
-        title = group[:plugin] ? "#{group[:label]} · #{m[:label]}" : m[:label]
+        title = (group[:label] != "General") ? "#{group[:label]} · #{m[:label]}" : m[:label]
 
         [m[:kind], m[:label], title]
       end
@@ -244,7 +246,10 @@ class Views::AlertRules::Form < Views::Base
           {value: encode_target(t[:server_id], t[:scope], t[:name]), kind: t[:kind],
            label: target_label_for(server, "#{t[:scope]}/#{t[:name]}")}
         end
-        [host, *pods]
+        sites = @sites.fetch(server.id, []).map do |site|
+          {value: "site|#{server.id}|#{site}", kind: "site", label: target_label_for(server, "#{site} (site)")}
+        end
+        [host, *pods, *sites]
       end
       orphan = orphaned_target_row
       orphan ? rows + [orphan] : rows
@@ -304,10 +309,17 @@ class Views::AlertRules::Form < Views::Base
   # edit would be worse than showing the truth — but label it as gone.
   def orphaned_target_row
     return if @rule.host_target?
+    return orphaned_site_row if @rule.site
     return if current_target_value.blank?
     return if @targets.any? { |t| encode_target(t[:server_id], t[:scope], t[:name]) == current_target_value }
 
     {value: current_target_value, kind: "deployment", label: "#{@rule.target_scope}/#{@rule.target_name} (not running)"}
+  end
+
+  def orphaned_site_row
+    return if @sites.fetch(@rule.server_id, []).include?(@rule.site)
+
+    {value: current_target_value, kind: "site", label: "#{@rule.site} (no traffic)"}
   end
 
   def current_target_label(rows)
@@ -332,6 +344,7 @@ class Views::AlertRules::Form < Views::Base
 
   def current_target_value
     return "host|#{@rule.server_id}" if @rule.host_target?
+    return "site|#{@rule.server_id}|#{@rule.site}" if @rule.site
     return nil if @rule.target_scope.blank?
 
     encode_target(@rule.server_id, @rule.target_scope, @rule.target_name)

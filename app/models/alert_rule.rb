@@ -20,6 +20,11 @@
 #                               refused, API pod down). Fixed condition:
 #                               "down for N minutes" — no threshold to tune.
 #
+# Three more read the requests of the ingress (TrafficAlert): traffic_5xx_rate,
+# traffic_spike and waf_blocked. They target the whole server, which means each
+# of its sites, or one site (target_kind "site", its host in target_name). Their
+# number is already about the whole window, so it fires as soon as it breaches.
+#
 # Targets reuse the /metrics PodPicker addressing: host, or a
 # (scope, resource_name) pair — NEVER a replica id, so rules survive
 # pod churn (replica ids rotate on every restart, resource names
@@ -59,6 +64,14 @@ class AlertRule < ApplicationRecord
       ]
     },
     {
+      label: "Traffic", plugin: nil,
+      metrics: [
+        {kind: "traffic_5xx_rate", label: "5xx responses (%)"},
+        {kind: "traffic_spike", label: "Times above normal"},
+        {kind: "waf_blocked", label: "Blocked by the WAF"}
+      ]
+    },
+    {
       label: "FreeSWITCH", plugin: "fswapi",
       metrics: [
         {kind: "fs_calls", label: "Active calls"},
@@ -78,6 +91,8 @@ class AlertRule < ApplicationRecord
   # on it; the plugin gate reads PLUGIN_FOR).
   FS_KINDS = METRIC_GROUPS.find { |g| g[:plugin] == "fswapi" }[:metrics].map { |m| m[:kind] }.freeze
 
+  TRAFFIC_KINDS = METRIC_GROUPS.find { |g| g[:label] == "Traffic" }[:metrics].map { |m| m[:kind] }.freeze
+
   # FIXED_CONDITION_KINDS — a state, not a number: the condition is pinned
   # (see pin_fs_down_condition) and the form hides direction + threshold.
   FIXED_CONDITION_KINDS = %w[fs_down].freeze
@@ -86,9 +101,10 @@ class AlertRule < ApplicationRecord
   # {{unit}}) reads it from.
   UNITS = {
     "cpu" => "%", "memory" => "%", "disk" => "%", "req_s" => "req/s",
-    "fs_calls" => "calls", "fs_idle_cpu" => "%", "fs_down" => ""
+    "fs_calls" => "calls", "fs_idle_cpu" => "%", "fs_down" => "",
+    "traffic_5xx_rate" => "%", "traffic_spike" => "× normal", "waf_blocked" => "requests"
   }.freeze
-  TARGET_KINDS = %w[host pod].freeze
+  TARGET_KINDS = %w[host pod site].freeze
   COMPARATORS = %w[gte lte].freeze
 
   # Sustained-for window, in whole minutes. Floor of 1 minute = 4 warehouse
@@ -101,7 +117,7 @@ class AlertRule < ApplicationRecord
 
   # Percent-typed kinds share the 0–100 threshold bound; req_s is an
   # open-ended rate.
-  PERCENT_KINDS = %w[cpu memory disk fs_idle_cpu].freeze
+  PERCENT_KINDS = %w[cpu memory disk fs_idle_cpu traffic_5xx_rate].freeze
 
   validates :name, presence: true, length: {maximum: 64},
     uniqueness: {scope: :server_id}
@@ -127,6 +143,7 @@ class AlertRule < ApplicationRecord
 
   validates :target_scope, :target_name, presence: true,
     if: -> { target_kind == "pod" }
+  validates :target_name, presence: true, if: -> { target_kind == "site" }
 
   # org is canonically the TARGET server's org — a rule can't watch a server in
   # a different org (target_server_in_org enforces it). Derive it so building a
@@ -140,6 +157,7 @@ class AlertRule < ApplicationRecord
 
   validate :disk_is_host_only
   validate :req_s_is_deployment_only
+  validate :traffic_watches_sites
   validate :plugin_kinds_need_their_plugin
   validate :target_server_in_org
   validate :destinations_in_org
@@ -220,9 +238,15 @@ class AlertRule < ApplicationRecord
   # at fire time, so history says which server fired.
   def target_label
     return "FreeSWITCH #{server.name}" if fs_kind?
+    return "#{server.name} · #{site || "every site"}" if traffic_kind?
 
     host_target? ? "host #{server.name}" : "#{server.name} · #{target_scope}/#{target_name}"
   end
+
+  def traffic_kind? = TRAFFIC_KINDS.include?(metric_kind)
+
+  # The host of the one site it watches, or nil for all of them.
+  def site = (target_name if target_kind == "site")
 
   def fs_kind?
     FS_KINDS.include?(metric_kind)
@@ -298,7 +322,7 @@ class AlertRule < ApplicationRecord
   def condition_label
     return "down for #{duration_label}" if metric_kind == "fs_down"
 
-    "#{comparator_symbol} #{format_value(threshold)} for #{duration_label}"
+    "#{comparator_symbol} #{format_value(threshold)} #{traffic_kind? ? "in" : "for"} #{duration_label}"
   end
 
   # disable! — pause the rule AND close any open episode. A paused
@@ -384,6 +408,12 @@ class AlertRule < ApplicationRecord
     elsif server && !server.plugin_installed?(plugin)
       errors.add(:target_kind, "this server has no #{plugin} plugin")
     end
+  end
+
+  def traffic_watches_sites
+    return if target_kind != (traffic_kind? ? "pod" : "site")
+
+    errors.add(:target_kind, traffic_kind? ? "watches the sites of a server: pick its Host row or one site" : "a site only has traffic metrics")
   end
 
   def disk_is_host_only

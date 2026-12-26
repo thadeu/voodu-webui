@@ -66,7 +66,8 @@ class TrafficSettingsForm
     "disk_limit_mb" => Choice.new([[250, "250 MB"], [500, "500 MB"], [1024, "1 GB"], [5120, "5 GB"]]),
     "trust_cloudflare" => Toggle.new,
     "trusted_proxies" => Addresses.new,
-    "https_redirect" => Toggle.new
+    "https_redirect" => Toggle.new,
+    **TrafficAlertSwitches::ALL.transform_values { Toggle.new }
   }.freeze
 
   LABELS = {
@@ -75,7 +76,9 @@ class TrafficSettingsForm
     "ignore_health_checks" => "Skip health checks", "ignore_ips" => "Skip these IPs",
     "request_days" => "Each request", "hourly_days" => "Hourly totals", "disk_limit_mb" => "Disk limit",
     "trust_cloudflare" => "Trust Cloudflare", "trusted_proxies" => "Other trusted proxies",
-    "https_redirect" => "Send HTTP to HTTPS"
+    "https_redirect" => "Send HTTP to HTTPS",
+    "alert_5xx" => "5xx above 5% for 5 minutes", "alert_spike" => "Traffic 5 times above normal",
+    "alert_waf" => "WAF blocked more than 500 in 10 minutes"
   }.freeze
 
   attr_reader :all_servers, :servers, :settings, :errors
@@ -95,9 +98,9 @@ class TrafficSettingsForm
 
   # The value all the chosen servers share, or MIXED.
   def value(name)
-    values = settings.values.map { |setting| setting.options[name] }.uniq
+    values = servers.map { |server| alert?(name) ? TrafficAlertSwitches.on?(server, name) : settings.fetch(server.id).options[name] }.uniq
 
-    values.one? ? values.first : MIXED
+    (values.size == 1) ? values.first : MIXED
   end
 
   def mixed?(name) = value(name).equal?(MIXED)
@@ -119,12 +122,22 @@ class TrafficSettingsForm
   # Returns the servers that have something to send, or nil when nothing was
   # saved because a field is wrong.
   def save(fields, was)
-    changes = read(fields, was)
+    changes = @changes = read(fields, was)
     return nil if errors.any?
     return [] if changes.empty?
 
-    servers.each { |server| TrafficSetting.for_update(server).change!(changes) }
+    alerts, options = changes.partition { |name, _| alert?(name) }.map(&:to_h)
+
+    servers.each do |server|
+      alerts.each { |name, on| TrafficAlertSwitches.set(server, name, on) }
+      TrafficSetting.for_update(server).change!(options) if options.any?
+    end
   end
+
+  # Alerts live in this console: a save about them has nothing to send.
+  def alert?(name) = TrafficAlertSwitches::ALL.key?(name)
+
+  def only_alerts? = @changes.to_h.any? && @changes.keys.all? { |name| alert?(name) }
 
   private
 

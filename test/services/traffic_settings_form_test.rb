@@ -19,8 +19,8 @@ class TrafficSettingsFormTest < ActiveSupport::TestCase
   # What the browser sends back when nobody touched anything.
   def untouched(form) = TrafficSettingsForm::FIELDS.keys.index_with { |name| form.original(name) }
 
-  test "every option of the server has a field, and every field a label" do
-    names = (TrafficSetting::DEFAULTS.keys + TrafficSetting::LOCAL_DEFAULTS.keys).sort
+  test "every option of the server and every alert has a field, and every field a label" do
+    names = (TrafficSetting::DEFAULTS.keys + TrafficSetting::LOCAL_DEFAULTS.keys + TrafficAlertSwitches::ALL.keys).sort
 
     assert_equal names, TrafficSettingsForm::FIELDS.keys.sort
     assert_equal names, TrafficSettingsForm::LABELS.keys.sort

@@ -36,6 +36,7 @@ class AlertPayload
       threshold: @event.threshold,
       value: @event.last_value,
       peak: @event.peak_value,
+      details: @event.details.presence,
       started_at: @event.started_at&.utc&.iso8601,
       resolved_at: @event.resolved_at&.utc&.iso8601,
       url: link
@@ -58,6 +59,7 @@ class AlertPayload
       "threshold" => AlertRule.format_metric_number(@event.threshold),
       "peak" => AlertRule.format_metric_number(@event.peak_value),
       "server" => @event.server&.name,
+      "details" => @event.details_text,
       "started_at" => human_time(@event.started_at),
       "resolved_at" => human_time(@event.resolved_at),
       "url" => link,

@@ -107,6 +107,7 @@ class AlertRulesController < ApplicationController
       **dashboard_context,
       rule: @rule,
       targets: page.targets,
+      sites: page.sites,
       destinations: page.destinations,
       # Where cancel/close/save go — the validated origin, or /alerts by default.
       return_to: return_to_path(alerts_path)
@@ -119,6 +120,7 @@ class AlertRulesController < ApplicationController
   # server_id (which SERVER, M3) + target_kind + scope/name. The value shapes:
   #   "host|<server_id>"                 → a server's host
   #   "pod|<server_id>|<scope>|<name>"   → a pod on that server
+  #   "site|<server_id>|<host>"          → one site of that server
   # server_id resolved WITHIN the org (the guard) so a forged id for another
   # org's server can't be targeted — falls back to the current server.
   def rule_attributes
@@ -135,10 +137,10 @@ class AlertRulesController < ApplicationController
     kind, server_id, scope, name = target.split("|", 4)
     attrs["server_id"] = org_server_id(server_id)
 
-    if kind == "pod"
-      attrs.merge("target_kind" => "pod", "target_scope" => scope, "target_name" => name)
-    else
-      attrs.merge("target_kind" => "host", "target_scope" => nil, "target_name" => nil)
+    case kind
+    when "pod" then attrs.merge("target_kind" => "pod", "target_scope" => scope, "target_name" => name)
+    when "site" then attrs.merge("target_kind" => "site", "target_scope" => nil, "target_name" => scope)
+    else attrs.merge("target_kind" => "host", "target_scope" => nil, "target_name" => nil)
     end
   end
 

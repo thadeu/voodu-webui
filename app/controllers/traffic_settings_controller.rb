@@ -21,6 +21,8 @@ class TrafficSettingsController < ApplicationController
     saved = form.save(submitted(:settings), submitted(:was))
     return render_page(status: :unprocessable_entity) if saved.nil?
 
+    return back(notice: "Alerts saved.") if form.only_alerts?
+
     sync(saved)
     back notice: saved.empty? ? "Nothing changed." : "Saved. Sending to #{names(saved)}."
   end
