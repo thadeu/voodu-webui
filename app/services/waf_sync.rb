@@ -5,7 +5,8 @@
 # The server answers only after its router accepted the rules, so "applied" is a
 # fact. What this side remembers is in TrafficSetting#status["waf"]:
 #
-#   sent      {"version", "digest"} of the last document the server accepted
+#   sent      {"version", "digest", "at"} of the last document the server
+#             accepted, and since when it runs there without a break
 #   tried     the highest version ever sent, accepted or not
 #   error     why the last try failed, with `failed` (its digest), `attempts`
 #             and `retry_at`
@@ -51,7 +52,11 @@ class WafSync
   # The router dropped every rule because its own config stopped loading.
   def degraded = @setting.report.dig("router", "degraded").presence
 
+  # Since when these very rules run there, or nil when they do not.
+  def running_since = (Time.iso8601(sent["at"]) if state == "applied" && !degraded && sent["at"])
+
   def run(client)
+    restart_clock if sent["at"] && (reported["turned_off"] || degraded)
     return unless due?
 
     push(client)
@@ -96,8 +101,12 @@ class WafSync
 
     answer = client.put_waf(document.to_h.merge("version" => version), turn_on: turn_on?)
 
-    @setting.waf_applied!(answer, note.slice("tried").merge("sent" => {"version" => version, "digest" => digest}))
+    @setting.waf_applied!(answer, note.slice("tried").merge("sent" => {"version" => version, "digest" => digest, "at" => @now.utc.iso8601}))
   end
+
+  # Nothing was checked while the rules were off, so what was not seen in that
+  # time proves nothing.
+  def restart_clock = @setting.waf_note!(note.merge("sent" => sent.merge("at" => @now.utc.iso8601)))
 
   # Waits longer after each refusal of the same rules. Other rules are another
   # question, and go at once.

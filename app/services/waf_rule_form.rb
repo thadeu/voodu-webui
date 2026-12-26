@@ -57,6 +57,14 @@ class WafRuleForm
     self
   end
 
+  # "Only through Cloudflare" asks for its hosts and nothing else. Another host
+  # is another question, so it goes back to recording.
+  def assign_hosts(hosts)
+    rule.payload = rule.payload.merge("hosts" => Array(hosts).map(&:to_s).compact_blank.uniq)
+
+    self
+  end
+
   # A rule that does nothing to anybody has nothing to try out.
   def save(trial:, now: Time.current)
     since = rule.rule_trial_since || now.utc.iso8601 if trial && rule.action.in?(WafRule::TRIABLE)
@@ -87,9 +95,9 @@ class WafRuleForm
     server ? "server:#{server.key}" : "all"
   end
 
-  def scope_options
-    hosts = [*TrafficHour.for_servers(servers).distinct.pluck(:host).without("other"), *rule.hosts].uniq.sort
+  def hosts = @hosts ||= [*TrafficHour.for_servers(servers).distinct.pluck(:host).without("other"), *rule.hosts].uniq.sort
 
+  def scope_options
     [
       ["all", (servers.many? ? "All hosts on all servers" : "All hosts")],
       *(servers.many? ? servers.map { |server| ["server:#{server.key}", "All hosts on #{server.name}"] } : []),

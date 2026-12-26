@@ -26,6 +26,7 @@ class Components::Waf::RuleFields < Components::Base
     ) do
       input(type: "hidden", name: "_method", value: "patch") if @rule.persisted?
       input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
+      input(type: "hidden", name: "protection", value: @rule.protection) if @rule.protection
 
       problems if @rule.errors.any?
       name

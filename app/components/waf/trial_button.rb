@@ -9,12 +9,12 @@ class Components::Waf::TrialButton < Components::Base
   def view_template
     form(
       method: "post", action: enforce_waf_rule_path(id: @rule.id), class: "inline-flex",
-      data: {turbo_frame: "_top", turbo_confirm: "Requests that match #{@rule.name} are refused from now on.", turbo_confirm_theme: "danger"}
+      data: {turbo_frame: "_top", turbo_confirm: @rule.start_warning, turbo_confirm_theme: "danger"}
     ) do
       input(type: "hidden", name: "_method", value: "patch")
       input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
       button(type: "submit", class: "inline-flex items-center min-h-10 vmd:min-h-0 text-[12.5px] text-voodu-link hover:underline cursor-pointer") do
-        (@rule.action == "slow_down") ? "Start slowing down" : "Start blocking"
+        @rule.start_label
       end
     end
   end

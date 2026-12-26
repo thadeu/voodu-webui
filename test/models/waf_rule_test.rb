@@ -64,11 +64,11 @@ class WafRuleTest < ActiveSupport::TestCase
     assert_equal [rule.id, true, false], [again.id, again.enabled?, again.trial?]
   end
 
-  test "every protection is a rule the servers accept, and spares the pages people use" do
+  test "the lists of paths and tools spare the pages people use" do
     pages = %w[/ /login /users/sign_in /api/v1/orders /assets/app.js /.well-known/acme-challenge/x /blog/environment]
     browsers = ["Chrome", "Safari", "Firefox", "Edge", "Googlebot", "curl", "Python", nil]
 
-    WafProtection::ALL.each_key do |key|
+    %w[scanner_paths attack_tools].each do |key|
       rule = WafProtection.turn_on!(@org, key)
       assert rule.valid?, key
 

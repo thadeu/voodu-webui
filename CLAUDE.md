@@ -207,6 +207,8 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
     (`waf_cases.json`, a copy of the one in voodu-caddy): change both.
   - A rule that can hurt starts on trial (`trial_since`): it is sent as `record`.
     A limit on trial is not sent, `WafTest` counts it on the stored requests.
+  - "Only through Cloudflare" never blocks without `WafCloudflareProof`: on a host
+    that is not behind Cloudflare it would refuse everybody.
   - `waf_seen` is the list of rules that only recorded (",id,id"); `waf`/`waf_rule`
     is the one that decided.
 - A filter goes to a route as `params:`. `host:` as a keyword is an option of

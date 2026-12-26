@@ -20,7 +20,7 @@ class Views::Waf::RuleForm < Views::Base
 
         div(class: "grid grid-cols-1 vmd:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start") do
           div(class: "flex flex-col gap-4 min-w-0") do
-            render Components::Waf::RuleFields.new(form: @form)
+            render (rule.only_cloudflare? ? Components::Waf::CloudflareFields : Components::Waf::RuleFields).new(form: @form)
             manage if rule.persisted?
           end
 
@@ -34,7 +34,11 @@ class Views::Waf::RuleForm < Views::Base
 
   def rule = @form.rule
 
-  def title = rule.persisted? ? "Edit rule" : "New rule"
+  def title
+    return rule.name if rule.protection
+
+    rule.persisted? ? "Edit rule" : "New rule"
+  end
 
   def test
     aside(class: "vmd:sticky vmd:top-4") do
@@ -47,7 +51,7 @@ class Views::Waf::RuleForm < Views::Base
   def manage
     div(class: "flex flex-col vmd:flex-row gap-2") do
       if rule.trial?
-        action("Start blocking", enforce_waf_rule_path(id: rule.id), confirm: "Requests that match #{rule.name} are refused from now on.")
+        action(rule.start_label, enforce_waf_rule_path(id: rule.id), confirm: rule.start_warning)
       elsif rule.action.in?(WafRule::TRIABLE)
         action("Back to recording only", try_out_waf_rule_path(id: rule.id))
       end

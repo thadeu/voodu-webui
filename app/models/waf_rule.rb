@@ -57,11 +57,17 @@ class WafRule < ApplicationRecord
 
   def limit = rule_limit
 
-  # A ready-made protection keeps its conditions in WafProtection, so a better
-  # list needs no change here.
+  # Most ready-made protections keep their conditions in WafProtection, so a
+  # better list needs no change here.
   def conditions
-    @conditions ||= Array(WafProtection.find(protection)&.conditions || payload["when"]).map { |condition| WafCondition.from(condition) }
+    @conditions ||= Array(editable? ? payload["when"] : definition.conditions).map { |condition| WafCondition.from(condition) }
   end
+
+  def editable? = definition.nil? || definition.editable?
+
+  # Refuses what did not come through Cloudflare, so it can take a whole site
+  # down (see WafCloudflareProof).
+  def only_cloudflare? = definition&.setup == :hosts
 
   def payload=(value)
     @conditions = nil
@@ -84,14 +90,26 @@ class WafRule < ApplicationRecord
   # From recording to doing, in one step.
   def enforce! = update!(payload: payload.except("trial_since"))
 
+  def start_label = (action == "slow_down") ? "Start slowing down" : "Start blocking"
+
+  def start_warning
+    return "From now on, who passes the limit of #{name} is told to wait." if action == "slow_down"
+
+    "Requests that match #{name} are refused from now on."
+  end
+
   def try_out!(now: Time.current) = update!(payload: payload.merge("trial_since" => now.utc.iso8601))
 
   private
+
+  def definition = WafProtection.find(protection)
 
   def payload_makes_sense
     errors.add(:name, "is needed") if name.blank?
     errors.add(:name, "takes up to 80 characters") if name.length > 80
     errors.add(:action, "is not one of the options") unless ACTIONS.include?(action)
+
+    errors.add(:hosts, "are needed: pick the ones that are behind Cloudflare") if only_cloudflare? && hosts.empty?
 
     conditions_make_sense
     limit_makes_sense if action == "slow_down"

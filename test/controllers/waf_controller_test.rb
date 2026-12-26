@@ -116,6 +116,37 @@ class WafControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "the sign-in guard is set up in the form of a rule, once" do
+    assert_equal ["Set up Sign-in guard", "Set up Only through Cloudflare"], block("protections").css("a").map { |link| link["aria-label"] }
+
+    get new_waf_rule_path(server_key: @key, params: {protection: "sign_in_guard"})
+    assert_select "input[name=protection][value=sign_in_guard]"
+    assert_select "input[name=limit_requests][value='10']"
+
+    create(protection: "sign_in_guard", action_name: "slow_down", limit_requests: "5", limit_window: "60")
+    rule = @org.waf_rules.first
+    assert_equal ["sign_in_guard", 5, true], [rule.protection, rule.limit["requests"], rule.trial?]
+    assert_match "more than 5 per minute from one IP", block("protections").text
+    assert_match "No rules yet", block("rules").text
+
+    get new_waf_rule_path(server_key: @key, params: {protection: "sign_in_guard"})
+    assert_redirected_to edit_waf_rule_path(server_key: @key, id: rule.id)
+  end
+
+  test "Only through Cloudflare refuses to block without proof, even when asked to save and block" do
+    post waf_rules_path(server_key: @key), params: {protection: "only_cloudflare", save: "now"}
+    assert_response :unprocessable_entity
+    assert_match "pick the ones that are behind Cloudflare", response.body
+
+    post waf_rules_path(server_key: @key), params: {protection: "only_cloudflare", hosts: ["", "shop.test"], save: "now"}
+    rule = @org.waf_rules.first
+    assert_equal [["shop.test"], true], [rule.hosts, rule.trial?]
+
+    patch enforce_waf_rule_path(server_key: @key, id: rule.id)
+    assert_match "shop.test had no request", flash[:alert]
+    assert_predicate rule.reload, :trial?
+  end
+
   test "the order can be changed, and stops at the ends" do
     a, b = %w[a b].map { |name| waf_rule(@org, name: name) }
     names = -> { @org.waf_rules.reload.map(&:name) }
