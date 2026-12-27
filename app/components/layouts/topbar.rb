@@ -428,17 +428,41 @@ class Components::Layouts::Topbar < Components::Base
     end
   end
 
+  # org_switcher_row — the org link plus a star that pins it as the landing
+  # org after sign-in. The star is a form beside the link, not inside it.
   def org_switcher_row(org)
     selected = org.id == current_org.id
-    a(
-      href: org_root_path(org_id: org.short_id, server_key: nil),
-      class: tokens(
-        "w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px]",
-        selected ? "bg-voodu-accent-dim text-voodu-accent-2" : "text-voodu-text hover:bg-voodu-surface-2"
-      )
-    ) do
-      render Icon::BuildingOffice2Outline.new(class: "w-3.5 h-3.5 shrink-0")
-      span(class: "truncate") { org.name }
+
+    row_class = tokens(
+      "flex items-center text-[12px]",
+      selected ? "bg-voodu-accent-dim text-voodu-accent-2" : "text-voodu-text hover:bg-voodu-surface-2"
+    )
+
+    div(class: row_class) do
+      a(
+        href: org_root_path(org_id: org.short_id, server_key: nil),
+        class: "flex-1 min-w-0 flex items-center gap-2 pl-3 py-1.5 text-left"
+      ) do
+        render Icon::BuildingOffice2Outline.new(class: "w-3.5 h-3.5 shrink-0")
+        span(class: "truncate") { org.name }
+      end
+
+      org_pin_button(org)
+    end
+  end
+
+  def org_pin_button(org)
+    pinned = current_user&.pinned?(org)
+    label = pinned ? "Unpin default org" : "Pin as default org after sign-in"
+    icon_class = pinned ? "w-3.5 h-3.5 text-voodu-amber" : "w-3.5 h-3.5 text-voodu-muted hover:text-voodu-text"
+
+    form(action: pin_org_path(org), method: "post", class: "shrink-0") do
+      input(type: "hidden", name: "_method", value: "patch")
+      input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
+
+      button(type: "submit", title: label, aria: {label: label}, class: "px-3 py-1.5") do
+        pinned ? render(Icon::StarSolid.new(class: icon_class)) : render(Icon::StarOutline.new(class: icon_class))
+      end
     end
   end
 

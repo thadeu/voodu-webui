@@ -89,7 +89,9 @@ Rails.application.routes.draw do
   # (an org is created from the server-registration form, before any server
   # scope exists). CRUD returns turbo_stream so the org dropdown + manager
   # list update in place, no reload. M1 puts the org's short_id in the path.
-  resources :orgs, only: [:create, :update, :destroy]
+  resources :orgs, only: [:create, :update, :destroy] do
+    member { patch :pin }
+  end
 
   # Installation-wide, so it hangs off the root rather than a server: a license
   # belongs to whoever runs this container, not to one of the boxes it watches.

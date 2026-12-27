@@ -24,6 +24,8 @@ class User < ApplicationRecord
   has_many :org_memberships, class_name: "Org::Membership", dependent: :destroy, inverse_of: :user
   has_many :orgs, through: :org_memberships
 
+  belongs_to :default_org, class_name: "Org", optional: true
+
   # restrict: deleting someone who still answers for an account would leave it
   # ownerless, and an account with no principal is one nobody can wind down.
   has_many :owned_accounts, class_name: "Account", foreign_key: :owner_id,
@@ -54,6 +56,18 @@ class User < ApplicationRecord
   # accepted puts someone inside the org.
   def active_orgs
     orgs.merge(Org::Membership.active)
+  end
+
+  # pinned_org — the org picked as the landing org after sign-in. Read through
+  # active_orgs, so a pin on an org this person has left is ignored, not obeyed.
+  def pinned_org
+    return nil if default_org_id.blank?
+
+    active_orgs.find_by(id: default_org_id)
+  end
+
+  def pinned?(org)
+    org.present? && default_org_id == org.id
   end
 
   def membership_in(org)

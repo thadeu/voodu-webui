@@ -336,12 +336,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.string "clowk_provider"
     t.string "clowk_user_id"
     t.datetime "created_at", null: false
+    t.string "default_org_id"
     t.string "email", null: false
     t.boolean "email_verified", default: false, null: false
     t.datetime "last_signed_in_at"
     t.string "name"
     t.datetime "updated_at", null: false
     t.index ["clowk_user_id"], name: "index_users_on_clowk_user_id", unique: true
+    t.index ["default_org_id"], name: "index_users_on_default_org_id"
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 
@@ -400,5 +402,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
   add_foreign_key "servers", "orgs"
   add_foreign_key "systems", "servers", on_delete: :cascade
   add_foreign_key "traffic_settings", "servers", on_delete: :cascade
+  add_foreign_key "users", "orgs", column: "default_org_id", on_delete: :nullify
   add_foreign_key "waf_rules", "orgs", on_delete: :cascade
 end

@@ -19,7 +19,7 @@
 class OrgsController < ApplicationController
   skip_before_action :require_server!
 
-  before_action :set_org, only: [:update, :destroy]
+  before_action :set_org, only: [:update, :destroy, :pin]
 
   # Same reason as ServersController: /orgs carries no :org_id segment, so
   # Current.role is nil here and the macro would refuse the org's own owner.
@@ -93,6 +93,17 @@ class OrgsController < ApplicationController
       render turbo_stream: turbo_stream.replace("org-manager-panel", panel(error: @org.errors[:base].first)),
         status: :unprocessable_entity
     end
+  end
+
+  # pin — toggle the landing org after sign-in. Any active member may pin: it
+  # changes only where THIS person lands, never the org itself.
+  def pin
+    pinned = Current.user.pinned?(@org)
+
+    Current.user.update!(default_org: pinned ? nil : @org)
+
+    redirect_back fallback_location: org_root_path(org_id: @org.short_id, server_key: nil),
+      notice: pinned ? "#{@org.name} is no longer your default org." : "You now land in #{@org.name} after sign-in."
   end
 
   private

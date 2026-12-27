@@ -20,6 +20,11 @@ class DashboardController < ApplicationController
   skip_before_action :require_server!, only: [:redirect_to_default, :org_root]
 
   def redirect_to_default
+    # A pinned org wins: org_root picks its first server (or its empty state).
+    if (pinned = Current.user&.pinned_org)
+      return redirect_to(org_root_path(org_id: pinned.short_id, server_key: nil))
+    end
+
     # reachable_servers, not Server.order(:name).first: "/" used to land on the
     # alphabetically-first server in the INSTALL, which under multi-tenancy is
     # someone else's. Every require_server! bounce comes through here too.
