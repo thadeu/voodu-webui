@@ -11,7 +11,8 @@ class Components::Waf::CloudflareFields < Components::Base
   def view_template
     form(
       method: "post", action: @rule.persisted? ? waf_rule_path(id: @rule.id) : waf_rules_path,
-      class: "flex flex-col gap-4 p-3.5 vmd:p-5 border border-voodu-border bg-voodu-surface min-w-0"
+      class: "group/rule flex flex-col gap-4 p-3.5 vmd:p-5 border border-voodu-border bg-voodu-surface min-w-0",
+      data: Components::UI::UnsavedChanges.form_data(changed: @rule.errors.any?)
     ) do
       input(type: "hidden", name: "_method", value: "patch") if @rule.persisted?
       input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
@@ -21,6 +22,8 @@ class Components::Waf::CloudflareFields < Components::Base
       explanation
       hosts
       buttons
+
+      render Components::UI::UnsavedChanges.new(save: false)
     end
   end
 
@@ -48,7 +51,7 @@ class Components::Waf::CloudflareFields < Components::Base
       else
         render Components::UI::Multiselect.new(
           name: "hosts[]", options: @form.hosts.map { |host| {value: host, label: host} }, selected: @rule.hosts,
-          empty_label: "Pick the hosts", all_label: "All of them", group_label: "Hosts",
+          empty_label: "Pick the hosts", all_label: "All of them", group_label: "Hosts", filterable: true,
           trigger_class: tokens(input_classes, "h-10 vmd:h-9 text-[13px]")
         )
       end
@@ -56,9 +59,8 @@ class Components::Waf::CloudflareFields < Components::Base
   end
 
   def buttons
-    div(class: "flex flex-col vmd:flex-row gap-2") do
-      render(Components::UI::Button.new(type: :submit, variant: :primary, class: "h-10 vmd:h-9")) { "Save and record only" }
-      a(href: waf_path, class: "inline-flex items-center justify-center h-10 vmd:h-9 px-2 text-[12.5px] text-voodu-text-2 no-underline hover:text-voodu-text") { "Cancel" }
+    render Components::Waf::SaveBar.new do
+      render(Components::UI::Button.new(type: :submit, variant: :primary, size: :md, class: "h-10 vmd:h-9")) { "Save and record only" }
     end
   end
 end

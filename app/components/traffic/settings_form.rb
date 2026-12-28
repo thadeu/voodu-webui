@@ -9,7 +9,10 @@ class Components::Traffic::SettingsForm < Components::Base
   end
 
   def view_template
-    form(method: "post", action: traffic_settings_path, class: "flex flex-col gap-4") do
+    form(
+      method: "post", action: traffic_settings_path, autocomplete: "off", class: "group/settings flex flex-col gap-4",
+      data: Components::UI::UnsavedChanges.form_data(changed: @form.errors.any?)
+    ) do
       input(type: "hidden", name: "_method", value: "patch")
       input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
       input(type: "hidden", name: "server", value: @form.server_key) if @form.server_key
@@ -22,6 +25,8 @@ class Components::Traffic::SettingsForm < Components::Base
       alerts
       country_database
       save_bar
+
+      render Components::UI::UnsavedChanges.new
     end
   end
 
@@ -196,7 +201,9 @@ class Components::Traffic::SettingsForm < Components::Base
 
   def save_bar
     div(class: "sticky bottom-0 z-10 flex items-center justify-end gap-3 py-3 bg-voodu-bg border-t border-voodu-border") do
-      span(class: "hidden vmd:inline text-[12px] text-voodu-muted") { "Only what you change is sent." }
+      span(class: "hidden vmd:inline text-[12px] text-voodu-muted group-data-[dirty=true]/settings:hidden") { "Only what you change is sent." }
+      span(class: "hidden text-[12px] text-voodu-amber group-data-[dirty=true]/settings:inline") { "Unsaved changes" }
+
       render(Components::UI::Button.new(type: :submit, size: :md, class: "w-full vmd:w-auto min-h-10")) { "Save" }
     end
   end

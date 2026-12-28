@@ -80,6 +80,20 @@ class TrafficSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Nothing changed.", flash[:notice]
   end
 
+  test "the form asks before somebody leaves with changes, also after a refusal" do
+    changed = -> { Nokogiri::HTML5(response.body).at_css("form[data-controller='dirty-form']")["data-dirty-form-changed-value"] }
+
+    get traffic_settings_path(server_key: @key)
+
+    assert_equal "false", changed.call
+    assert_select "form[data-controller='dirty-form'] template[data-dirty-form-target='template']", 1
+    assert_match "Leave without saving", response.body
+
+    save(ignore_ips: "office")
+
+    assert_equal "true", changed.call
+  end
+
   test "one server is changed alone, and the page stays on it" do
     save(server: @beta, enabled: "1")
 

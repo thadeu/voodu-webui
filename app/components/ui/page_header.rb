@@ -55,7 +55,7 @@ class Components::UI::PageHeader < Components::Base
       end
 
       if @actions_block
-        div(class: "flex items-center gap-2 shrink-0 flex-wrap") do
+        div(class: "flex items-center gap-2 shrink-0 max-w-full flex-wrap") do
           @actions_block.call
         end
       end

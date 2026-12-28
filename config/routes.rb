@@ -376,8 +376,10 @@ Rails.application.routes.draw do
       match :test, on: :collection, via: [:post, :patch]
     end
 
+    get "/traffic/logs/values", to: "traffic#log_values", as: :traffic_log_values
+
     get "/traffic/blocks/:block", to: "traffic#block", as: :traffic_block,
-      constraints: {block: /#{%w[notices filters kpis responses places hosts path ip browser os device].join("|")}/}
+      constraints: {block: /#{%w[notices filters kpis responses waf_logs places hosts path ip browser os device].join("|")}/}
 
     get "/alerts", to: "alerts#index", as: :alerts
 

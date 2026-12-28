@@ -10,15 +10,17 @@ class Components::Traffic::Heading < Components::Base
     render(
       Components::UI::PageHeader.new(title: "Traffic Analytics")
         .with_subtitle { subtitle }
-        .with_actions { ranges }
+        .with_actions { time }
     )
   end
 
   private
 
+  def window = @data.window
+
   def subtitle
     p(class: "m-0 mt-1 text-[12.5px] text-voodu-muted") do
-      "#{covered} · #{@data.range.label} · updates every 30 seconds"
+      [covered, window.label, ("updates every 30 seconds" if window.live?)].compact.join(" · ")
     end
   end
 
@@ -26,34 +28,21 @@ class Components::Traffic::Heading < Components::Base
     (@data.servers.size == 1) ? @data.servers.first.name : "All #{@data.servers.size} servers"
   end
 
-  def ranges
-    div(role: "group", aria: {label: "Time range"}, class: "inline-flex border border-voodu-border bg-voodu-surface") do
-      TrafficPageData::RANGES.each_value { |range| @data.range_allowed?(range) ? choice(range) : locked(range) }
-    end
+  # The two controls of Metrics: how far back, and how fine.
+  def time
+    query = @data.query
+
+    render Components::Metrics::RangePicker.new(
+      range: window.key, custom: window.custom?, from_iso: query[:from], until_iso: query[:until],
+      ranges: TrafficWindow::RANGES.keys, locked: locked, base_path: traffic_path, frame: TrafficController::FRAME,
+      extra_params: query.except(:range, :from, :until)
+    )
+
+    render Components::Metrics::IntervalPicker.new(
+      current: window.interval, options: window.intervals, base_path: traffic_path, frame: TrafficController::FRAME,
+      extra_params: query.except(:interval)
+    )
   end
 
-  def choice(range)
-    active = range == @data.range
-
-    render Components::Traffic::Link.new(
-      query: @data.query(range_key: range.key), "aria-current": ("true" if active),
-      class: tokens(
-        CELL, active ? "bg-voodu-accent-dim text-voodu-accent-2" : "text-voodu-text-2 hover:bg-voodu-surface-2"
-      )
-    ) { range.key }
-  end
-
-  # Shown and not hidden: a range that is simply missing looks like a bug.
-  def locked(range)
-    span(
-      class: tokens(CELL, "tooltip-end text-voodu-muted-2 cursor-not-allowed gap-1"),
-      "aria-disabled": "true", "aria-label": "#{range.key}, available on Pro", data: {tooltip: "Available on Pro"}
-    ) do
-      render Icon::LockClosedOutline.new(class: "w-3 h-3")
-      plain range.key
-    end
-  end
-
-  CELL = "inline-flex items-center justify-center min-w-11 px-3 h-10 vmd:h-8 font-voodu-mono text-[11.5px] " \
-         "font-semibold no-underline border-l first:border-l-0 border-voodu-border transition-colors"
+  def locked = TrafficWindow::RANGES.values.reject { |range| @data.range_allowed?(range) }.map(&:key)
 end

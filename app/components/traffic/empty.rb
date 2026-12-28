@@ -22,7 +22,11 @@ class Components::Traffic::Empty < Components::Base
 
   private
 
-  def message = @data.filtered? ? "No requests match these filters" : "No requests in the #{@data.range.label}"
+  def message
+    return "No requests match these filters" if @data.filtered?
+
+    @data.window.custom? ? "No requests in this range" : "No requests in the #{@data.window.label}"
+  end
 
   def clear
     render Components::Traffic::Link.new(

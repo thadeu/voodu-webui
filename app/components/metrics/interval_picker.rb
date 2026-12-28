@@ -38,11 +38,15 @@ class Components::Metrics::IntervalPicker < Components::Base
   #               stays modal-local (used inside the modal toolbar).
   #               Defaults to false for the page-level picker which
   #               does a normal navigation.
-  def initialize(current:, base_path:, extra_params: {}, turbo_stream: false)
+  # options:      the intervals to offer, for a page with others
+  # frame:        turbo-frame the links land in, with the URL kept in step
+  def initialize(current:, base_path:, extra_params: {}, turbo_stream: false, options: OPTIONS, frame: nil)
     @current = current.to_s.presence || "auto"
     @base_path = base_path
     @extra_params = extra_params || {}
     @turbo_stream = turbo_stream
+    @options = options
+    @frame = frame
   end
 
   def view_template
@@ -76,7 +80,7 @@ class Components::Metrics::IntervalPicker < Components::Base
       data: {dropdown_target: "menu"},
       class: "absolute left-0 top-[calc(100%+4px)] z-30 min-w-[160px] max-h-[360px] overflow-auto scrollbar-hidden border border-voodu-border-2 bg-voodu-surface shadow-2xl"
     ) do
-      OPTIONS.each { |opt| option_row(opt) }
+      @options.each { |opt| option_row(opt) }
     end
   end
 
@@ -85,7 +89,7 @@ class Components::Metrics::IntervalPicker < Components::Base
 
     a(
       href: build_url(opt),
-      data: @turbo_stream ? {turbo_stream: "true"} : {turbo: false},
+      data: link_data,
       class: tokens(
         "flex items-center gap-2.5 w-full px-3 py-2 min-h-[34px] text-left",
         active ? "bg-voodu-accent-dim text-voodu-accent-2" : "text-voodu-text hover:bg-voodu-hover"
@@ -102,6 +106,12 @@ class Components::Metrics::IntervalPicker < Components::Base
         render Icon::CheckOutline.new(class: "w-3 h-3 text-voodu-accent-2 shrink-0 ml-1")
       end
     end
+  end
+
+  def link_data
+    return {turbo_stream: "true"} if @turbo_stream
+
+    @frame ? {turbo_frame: @frame, turbo_action: "advance"} : {turbo: false}
   end
 
   # build_url — picker rows override `interval` and leave the rest

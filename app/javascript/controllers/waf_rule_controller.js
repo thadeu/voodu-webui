@@ -7,12 +7,12 @@ import { Controller } from "@hotwired/stimulus"
 // Everything it does the server checks again, and a rule saves without it.
 export default class extends Controller {
   static targets = [
-    "rows", "row", "template", "field", "comparison", "value", "hints",
-    "action", "limit", "trial", "now", "test"
+    "rows", "row", "template", "field", "comparison", "value", "slot", "picker", "hints",
+    "action", "limit", "trial", "now", "plain", "test"
   ]
 
   static LABELS = {
-    block: "Save and block now", slow_down: "Save and slow down now", record: "Save", allow: "Save"
+    block: "Save and block now", slow_down: "Save and slow down now"
   }
 
   static WAIT = 500
@@ -26,7 +26,10 @@ export default class extends Controller {
     clearTimeout(this.timer)
   }
 
-  changed() {
+  changed(event) {
+    // Typing in the filter of a list changes nothing in the rule.
+    if (event?.target.matches("[data-dropdown-target='filter']")) return
+
     this.refresh()
 
     clearTimeout(this.timer)
@@ -45,9 +48,10 @@ export default class extends Controller {
     const row = currentTarget.closest("[data-waf-rule-target='row']")
 
     if (this.rowTargets.length > 1) row.remove()
-    else this.within(row, "value").value = ""
+    else this.empty(row)
 
-    this.changed()
+    // Told as an event, so whoever else follows the form hears it too.
+    this.element.dispatchEvent(new Event("change", { bubbles: true }))
   }
 
   refresh() {
@@ -58,8 +62,10 @@ export default class extends Controller {
 
     this.limitTarget.hidden = action !== "slow_down"
     this.trialTarget.hidden = harmless
-    this.trialTarget.disabled = harmless
-    this.nowTarget.textContent = this.constructor.LABELS[action]
+    this.nowTarget.hidden = harmless
+    this.plainTarget.hidden = !harmless
+
+    if (!harmless) this.nowTarget.textContent = this.constructor.LABELS[action]
   }
 
   fit(row) {
@@ -74,7 +80,29 @@ export default class extends Controller {
     })
 
     value.placeholder = this.hints[field]
-    value.setAttribute("list", `waf-${field}`)
+    this.pick(row, field)
+  }
+
+  // The list of the chosen field in place of the text, when it has one.
+  pick(row, field) {
+    const slot = this.within(row, "slot")
+    const value = this.within(row, "value")
+    const source = this.pickerTargets.find((picker) => picker.dataset.field === field)
+    const current = slot.querySelector("[data-picker]")
+
+    value.hidden = Boolean(source)
+    value.disabled = Boolean(source)
+
+    if (current?.dataset.picker === source?.dataset.field) return
+
+    current?.remove()
+
+    if (source) slot.insertAdjacentHTML("beforeend", source.innerHTML.replaceAll("INDEX", value.name.match(/\d+/)[0]))
+  }
+
+  empty(row) {
+    this.within(row, "value").value = ""
+    row.querySelector("[data-picker]")?.remove()
   }
 
   within(row, name) {

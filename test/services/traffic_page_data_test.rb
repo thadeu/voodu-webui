@@ -23,7 +23,7 @@ class TrafficPageDataTest < ActiveSupport::TestCase
   end
 
   def page(show_ips: true, servers: [@alpha, @beta], **params)
-    TrafficPageData.new(servers, params, show_ips: show_ips, now: NOW)
+    TrafficPageData.new(servers, {range: "24h"}.merge(params), show_ips: show_ips, now: NOW)
   end
 
   def record(server = @alpha, id: SecureRandom.hex(4), at: NOW - 1.hour, **fields)
@@ -100,6 +100,74 @@ class TrafficPageDataTest < ActiveSupport::TestCase
     assert_equal 24, bars.size
   end
 
+  test "a finer interval draws more bars and changes no number" do
+    [90, 61, 59, 1].each { |minutes| record(at: NOW - minutes.minutes) }
+    hour, quarter = page, page(interval: "15m")
+
+    assert_equal [24, 95], [hour, quarter].map { |data| data.bars.size }
+    assert_equal [4, 4], [hour, quarter].map(&:total)
+    assert_equal [4, 4], [hour, quarter].map { |data| data.bars.sum { |bar| bar[:total] } }
+  end
+
+  test "a coarser interval keeps the total too, with a part of a day in the first bar" do
+    7.times { |day| record(at: NOW - day.days) }
+    quarters, days = page(range: "7d"), page(range: "7d", interval: "1d")
+
+    assert_equal quarters.total, days.total
+    assert_equal quarters.total, days.bars.sum { |bar| bar[:total] }
+  end
+
+  test "the last hour is minute by minute, and only its own requests" do
+    record(at: NOW - 61.minutes)
+    record(at: NOW - 30.minutes)
+    data = page(range: "1h")
+
+    assert_equal [1, 60], [data.total, data.bars.size]
+    assert_equal 1, data.bars[29][:total]
+  end
+
+  test "a custom window has its own requests, at both ends" do
+    [181, 180, 121, 120].each { |minutes| record(at: NOW - minutes.minutes) }
+    data = page(range: "custom", from: (NOW - 3.hours).iso8601, until: (NOW - 2.hours).iso8601)
+
+    assert_equal 2, data.total
+    assert_equal 2, data.bars.sum { |bar| bar[:total] }
+    assert_equal "custom", data.query[:range]
+    assert_equal [NOW - 3.hours, NOW - 2.hours].map(&:iso8601), data.query.values_at(:from, :until)
+  end
+
+  test "a custom window past the requests reads the totals, by the hour at the finest" do
+    record(at: NOW - 20.days)
+    TrafficSweep.call(now: NOW, folders: "/nonexistent")
+    data = page(range: "custom", from: (NOW - 20.days - 2.hours).iso8601, until: (NOW - 20.days + 2.hours).iso8601, interval: "1m")
+
+    assert data.hourly?
+    assert_equal ["auto", 1], [data.window.interval, data.total]
+    assert_equal %w[auto 1h], data.window.intervals
+    assert_match(/whole day/, kpi(data, "Visitors")[:delta][:text])
+  end
+
+  test "dates that make no window fall back to the default, and a plan cuts what it does not have" do
+    [{from: "x", until: "y"}, {from: NOW.iso8601, until: (NOW - 1.hour).iso8601}, {from: ["a"]}, {}].each do |dates|
+      assert_equal "1h", page(range: "custom", **dates).window.key, dates.inspect
+    end
+
+    free = TrafficPageData.new([@alpha], {range: "custom", from: (NOW - 9.days).iso8601, until: NOW.iso8601}, retention_days: 3, now: NOW)
+
+    assert_equal NOW - 1.day, free.from
+  end
+
+  test "no range draws too many bars or crowded labels" do
+    TrafficWindow::RANGES.each_key do |range|
+      page(range: range).window.intervals.each do |interval|
+        window = page(range: range, interval: interval).window
+
+        assert_includes 3..182, window.starts.size, "#{range} by #{interval}"
+        assert_includes 2..8, window.ticks.size, "#{range} by #{interval}"
+      end
+    end
+  end
+
   test "a rate ignores the response filter and the counts follow it" do
     3.times { record }
     record(status: 500)
@@ -151,6 +219,33 @@ class TrafficPageDataTest < ActiveSupport::TestCase
     assert_equal 1, page(range: "30d", host: "a.example.com").total
     assert_equal 1, page(range: "30d", country: "US", response: "5xx").total
     assert_equal({"a.example.com" => 1, "shop.example.com" => 1}, page(range: "30d").hosts.to_h { |row| row.values_at(:host, :requests) })
+  end
+
+  test "what the firewall did splits the total in four" do
+    [{}, {waf: "allow", waf_rule: "x"}, {waf: "block", waf_rule: "x"}, {waf: "slow_down", waf_rule: "x"}, {waf: "record", waf_rule: "x"},
+      {waf_seen: ",x"}, {waf: "allow", waf_rule: "x", waf_seen: ",y"}].each { |fields| record(**fields) }
+
+    expected = {"block" => 1, "slow_down" => 1, "record" => 2, "passed" => 3}
+
+    assert_equal expected, page.waf_results.to_h { |row| [row.value, row.count] }
+    assert_equal expected, page(waf: "block").waf_results.to_h { |row| [row.value, row.count] }, "it ignores its own filter"
+
+    expected.each do |result, count|
+      data = page(waf: result)
+
+      assert_equal [count, count], [data.total, data.logs.entries.size], result
+      assert_equal [result], data.logs.entries.map(&:result).uniq
+    end
+
+    assert_empty page(waf: "nonsense").filters
+    assert_equal({waf: "block"}, page(range: "30d", waf: "block").inactive_filters)
+    assert_empty page(range: "30d").logs.entries
+  end
+
+  test "the page opens on the last hour" do
+    data = TrafficPageData.new([@alpha], {}, now: NOW)
+
+    assert_equal ["1h", {}], [data.window.key, data.query]
   end
 
   test "a filter the totals cannot answer is set aside and named" do
@@ -225,8 +320,8 @@ class TrafficPageDataTest < ActiveSupport::TestCase
   test "a plan with three days shows only the last 24 hours" do
     data = TrafficPageData.new([@alpha], {range: "7d"}, retention_days: 3, now: NOW)
 
-    assert_equal "24h", data.range.key
-    assert_not data.range_allowed?(TrafficPageData::RANGES["30d"])
+    assert_equal "24h", data.window.key
+    assert_not data.range_allowed?(TrafficWindow::RANGES["30d"])
   end
 
   test "a day of the chart is a day in the time zone of the org" do

@@ -90,8 +90,11 @@ class Components::Waf::Rules < Components::Base
 
     a(
       href: edit_waf_rule_path(id: rule.id), data: {turbo_frame: "_top"},
-      class: "inline-flex items-center min-h-10 vmd:min-h-0 text-voodu-text underline underline-offset-2 decoration-voodu-border-2 hover:text-voodu-link break-words"
-    ) { rule.name }
+      class: "group/edit inline-flex items-center gap-2 min-h-10 vmd:min-h-0 max-w-full text-voodu-text no-underline"
+    ) do
+      span(class: "min-w-0 break-words") { rule.name }
+      render Components::Waf::EditHint.new
+    end
   end
 
   def note(rule)

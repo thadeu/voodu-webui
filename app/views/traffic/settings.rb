@@ -38,7 +38,10 @@ class Views::Traffic::Settings < Views::Base
   end
 
   def server_picker
-    form(method: "get", action: traffic_settings_path, data: {controller: "auto-submit", action: "change->auto-submit#submit"}, class: "w-full vmd:w-[220px]") do
+    # "Keep editing" stays on the servers of the page, so the list goes back too.
+    actions = "change->auto-submit#submit dirty-form:stay@window->auto-submit#reset"
+
+    form(method: "get", action: traffic_settings_path, data: {controller: "auto-submit", action: actions}, class: "w-full vmd:w-[220px]") do
       render Components::UI::Select.new(
         name: "server", selected: @form.server_key.to_s, input_data: {label: "Server"},
         options: [["", "All servers"], *@form.all_servers.map { |server| [server.key, server.name] }]

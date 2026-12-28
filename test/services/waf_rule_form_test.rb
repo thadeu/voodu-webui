@@ -50,6 +50,7 @@ class WafRuleFormTest < ActiveSupport::TestCase
   end
 
   test "an empty row is not a condition, and nonsense is not an error page" do
+    assert_equal %w[BR PT], payload_of(when: {"0" => {field: "country", op: "is", picks: %w[BR PT]}})["when"][0]["values"]
     assert_equal 1, payload_of(when: {"0" => {field: "path", op: "is", text: "/a"}, "1" => {field: "ip", op: "is", text: " "}})["when"].size
     assert_nil payload_of(when: "x")["when"]
     assert_nil payload_of(when: {"0" => "x"})["when"]

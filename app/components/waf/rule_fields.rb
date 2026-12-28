@@ -21,8 +21,10 @@ class Components::Waf::RuleFields < Components::Base
   def view_template
     form(
       method: "post", action: @rule.persisted? ? waf_rule_path(id: @rule.id) : waf_rules_path,
-      class: "flex flex-col gap-5 p-3.5 vmd:p-5 border border-voodu-border bg-voodu-surface min-w-0",
-      data: {controller: "waf-rule", action: "input->waf-rule#changed change->waf-rule#changed"}
+      class: "group/rule flex flex-col gap-5 p-3.5 vmd:p-5 border border-voodu-border bg-voodu-surface min-w-0",
+      data: Components::UI::UnsavedChanges.form_data(
+        changed: @rule.errors.any?, controller: "waf-rule", action: "input->waf-rule#changed change->waf-rule#changed"
+      )
     ) do
       input(type: "hidden", name: "_method", value: "patch") if @rule.persisted?
       input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
@@ -35,8 +37,11 @@ class Components::Waf::RuleFields < Components::Base
       actions
       limit
       ends
+      field_data
       buttons
-      suggestions
+      test_button
+
+      render Components::UI::UnsavedChanges.new(save: false)
     end
   end
 
@@ -74,7 +79,7 @@ class Components::Waf::RuleFields < Components::Base
         class: "inline-flex items-center min-h-10 vmd:min-h-0 vmd:mt-2.5 text-[12.5px] text-voodu-link hover:underline cursor-pointer"
       ) { "Add condition" }
 
-      p(class: "m-0 mt-1 text-[11.5px] text-voodu-muted") { "Separate several values with a comma. Any of them is enough." }
+      p(class: "m-0 mt-1 text-[11.5px] text-voodu-muted") { "Pick several values, or separate them with a comma. Any of them is enough." }
     end
   end
 
@@ -106,12 +111,33 @@ class Components::Waf::RuleFields < Components::Base
     end
   end
 
+  # A closed list is picked, anything else is typed. The text field is always
+  # there; `waf-rule` puts the list of the chosen field over it.
   def value_input(condition, index)
-    input(
-      type: "text", name: "when[#{index}][text]", value: @form.text_of(condition), autocomplete: "off", spellcheck: "false", autocapitalize: "off",
-      "aria-label": "Value", placeholder: WafCondition::FIELDS.fetch(condition.field).hint,
-      class: tokens(input_classes, "col-span-3 vmd:col-span-1 vmd:row-start-1 vmd:col-start-3 h-10 vmd:h-9 text-[13px]"), data: {waf_rule_target: "value"}
-    )
+    picked = WafRuleForm::PICKED.key?(condition.field)
+
+    div(class: "col-span-3 vmd:col-span-1 vmd:row-start-1 vmd:col-start-3 min-w-0", data: {waf_rule_target: "slot"}) do
+      input(
+        type: "text", name: "when[#{index}][text]", value: (@form.text_of(condition) unless picked), hidden: picked, disabled: picked,
+        autocomplete: "off", spellcheck: "false", autocapitalize: "off",
+        "aria-label": "Value", placeholder: WafCondition::FIELDS.fetch(condition.field).hint,
+        class: tokens(input_classes, "h-10 vmd:h-9 text-[13px]"), data: {waf_rule_target: "value"}
+      )
+
+      picker(condition.field, index, condition.values) if picked
+    end
+  end
+
+  def picker(field, index, values = [])
+    label = WafCondition::FIELDS.fetch(field).label.downcase
+
+    div(data: {picker: field}) do
+      render Components::UI::Multiselect.new(
+        name: "when[#{index}][picks][]", selected: values, filterable: true, list_names: true, empty_label: "Pick a #{label}",
+        options: WafRuleForm.picks(field, values).map { |value, text| {value: value, label: text} },
+        trigger_class: tokens(input_classes, "h-10 vmd:h-9 text-[13px]")
+      )
+    end
   end
 
   def remove_button
@@ -121,12 +147,15 @@ class Components::Waf::RuleFields < Components::Base
     ) { render Icon::TrashOutline.new(class: "w-3.5 h-3.5") }
   end
 
-  def suggestions
+  # What `waf-rule` needs when somebody changes the field of a condition.
+  def field_data
     hints = WafCondition::FORM_FIELDS.index_with { |field| WafCondition::FIELDS.fetch(field).hint }
 
     span(hidden: true, data: {waf_rule_target: "hints", hints: hints.to_json})
-    datalist(id: "waf-country") { Country.options.each { |_, label| option(value: label) } }
-    datalist(id: "waf-method") { %w[GET POST PUT PATCH DELETE HEAD OPTIONS].each { |verb| option(value: verb) } }
+
+    WafRuleForm::PICKED.each_key do |field|
+      template(data: {waf_rule_target: "picker", field: field}) { picker(field, "INDEX") }
+    end
   end
 
   # ── The rest ──
@@ -181,21 +210,32 @@ class Components::Waf::RuleFields < Components::Base
     end
   end
 
+  # A rule that can hurt has two ways to save, and any other has one. Whichever
+  # is there, the main one is green.
   def buttons
-    div(class: "flex flex-col vmd:flex-row gap-2") do
-      submit("trial", "Save and record only", :primary, target: "trial")
-      submit("now", "Save and block now", :secondary, target: "now")
-      a(href: waf_path, class: "inline-flex items-center justify-center h-10 vmd:h-9 px-2 text-[12.5px] text-voodu-text-2 no-underline hover:text-voodu-text") { "Cancel" }
+    harmless = !(@rule.action || "block").in?(WafRule::TRIABLE)
 
-      # Sends the same fields to the test, into its own frame.
-      button(
-        type: "submit", hidden: true, tabindex: -1, formaction: test_waf_rules_path, formnovalidate: true,
-        data: {waf_rule_target: "test", turbo_frame: WafRulesController::TEST_FRAME}
-      ) { "Test" }
+    render Components::Waf::SaveBar.new do
+      submit("trial", "Save and record only", :primary, target: "trial", hidden: harmless)
+      submit("now", "Save and block now", :secondary, target: "now", hidden: harmless)
+      submit("now", "Save", :primary, target: "plain", hidden: !harmless)
     end
   end
 
-  def submit(value, text, variant, target:)
-    render(Components::UI::Button.new(type: :submit, name: "save", value: value, variant: variant, class: "h-10 vmd:h-9", data: {waf_rule_target: target})) { text }
+  def submit(value, text, variant, target:, hidden:)
+    render(
+      Components::UI::Button.new(
+        type: :submit, name: "save", value: value, variant: variant, size: :md, class: "h-10 vmd:h-9",
+        hidden: hidden, data: {waf_rule_target: target}
+      )
+    ) { text }
+  end
+
+  # Sends the same fields to the test, into its own frame.
+  def test_button
+    button(
+      type: "submit", hidden: true, tabindex: -1, formaction: test_waf_rules_path, formnovalidate: true,
+      data: {waf_rule_target: "test", turbo_frame: WafRulesController::TEST_FRAME}
+    ) { "Test" }
   end
 end

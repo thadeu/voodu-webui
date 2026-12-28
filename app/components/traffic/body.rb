@@ -30,6 +30,7 @@ class Components::Traffic::Body < Components::Base
 
     block("kpis")
     block("responses")
+    block("waf_logs") unless @data.hourly?
     block("places")
     block("hosts")
     @data.hourly? ? totals_only : lists
@@ -48,7 +49,7 @@ class Components::Traffic::Body < Components::Base
   def totals_only
     render Components::UI::Callout.new(tone: :neutral) do
       p(class: "m-0 text-[12.5px] leading-relaxed text-voodu-text-2") do
-        "Paths, addresses, browsers and devices are kept for #{@data.request_days} days. Pick a shorter range to see them."
+        "Requests, paths, addresses, browsers and devices are kept for #{@data.request_days} days. Pick a shorter range to see them."
       end
     end
   end

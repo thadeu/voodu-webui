@@ -37,8 +37,12 @@ class Components::UI::Multiselect < Components::Base
   #   all-unchecked submit still sends the key. Needed by forms that UPDATE a
   #   record (an omitted key leaves the column unchanged); wrong for a GET
   #   filter, where an empty key would litter the URL.
+  # @param filterable [Boolean] a search box on top of the list. "Select all"
+  #   then means the rows on screen.
+  # @param list_names [Boolean] the trigger names every pick instead of
+  #   counting them, for a value somebody has to be able to read back.
   def initialize(name:, options:, selected: [], empty_label: "All", all_label: nil,
-    group_label: nil, clear_sentinel: false, trigger_class: nil)
+    group_label: nil, clear_sentinel: false, trigger_class: nil, filterable: false, list_names: false)
     @name = name
     @options = options
     @selected = Array(selected).map(&:to_s)
@@ -47,6 +51,8 @@ class Components::UI::Multiselect < Components::Base
     @group_label = group_label
     @clear_sentinel = clear_sentinel
     @trigger_class = trigger_class
+    @filterable = filterable
+    @list_names = list_names
   end
 
   def view_template
@@ -55,7 +61,8 @@ class Components::UI::Multiselect < Components::Base
       data: {
         controller: "dropdown ds-multiselect",
         ds_multiselect_empty_label_value: @empty_label,
-        ds_multiselect_all_label_value: @all_label
+        ds_multiselect_all_label_value: @all_label,
+        ds_multiselect_list_names_value: @list_names.to_s
       }
     ) do
       trigger
@@ -68,7 +75,7 @@ class Components::UI::Multiselect < Components::Base
   def trigger
     button(
       type: "button",
-      data: {action: "click->dropdown#toggle"},
+      data: {action: "click->dropdown#toggle click->ds-multiselect#sync"},
       class: tokens(
         @trigger_class || tokens(input_classes, "h-8"),
         "flex items-center gap-2 text-[12px] cursor-pointer"
@@ -90,9 +97,15 @@ class Components::UI::Multiselect < Components::Base
         input(type: "hidden", name: @name, value: "")
       end
 
-      group_header if @group_label
+      # One sticky block: two of them would sit on top of each other.
+      div(class: "sticky top-0 z-10") do
+        div(data: {action: "input->ds-multiselect#sync"}) { dropdown_filter("Filter…") } if @filterable
+        group_header if @group_label
+      end
 
       @options.each { |option| option_row(option) }
+
+      dropdown_empty if @filterable
     end
   end
 
@@ -101,7 +114,7 @@ class Components::UI::Multiselect < Components::Base
       type: "button",
       data: {action: "ds-multiselect#toggleAll"},
       class: "flex items-center justify-between gap-2 w-full px-3 py-2 border-b border-voodu-border-2 " \
-             "text-left text-[11.5px] text-voodu-text-2 hover:bg-voodu-surface-2 sticky top-0 bg-voodu-surface"
+             "text-left text-[11.5px] text-voodu-text-2 hover:bg-voodu-surface-2 bg-voodu-surface"
     ) do
       span(class: "uppercase tracking-[0.05em] text-voodu-muted-2") { @group_label }
       span(data: {ds_multiselect_target: "selectAllLabel"}, class: "text-voodu-link") { "Select all" }
@@ -113,7 +126,8 @@ class Components::UI::Multiselect < Components::Base
 
     label(
       class: "flex items-center gap-2.5 w-full px-3 py-2 cursor-pointer hover:bg-voodu-surface-2 " \
-             "text-[12.5px] text-voodu-text-2 border-b border-voodu-border-2 last:border-b-0"
+             "text-[12.5px] text-voodu-text-2 border-b border-voodu-border-2 last:border-b-0",
+      data: ({dropdown_target: "option"} if @filterable)
     ) do
       input(
         type: "checkbox", name: @name, value: value, checked: @selected.include?(value),
@@ -137,6 +151,7 @@ class Components::UI::Multiselect < Components::Base
 
   def trigger_label
     return @empty_label if @selected.empty?
+    return @options.filter_map { |o| o[:label] if @selected.include?(o[:value].to_s) }.join(", ") if @list_names
     return @all_label if @selected.size == @options.size
 
     if @selected.size == 1

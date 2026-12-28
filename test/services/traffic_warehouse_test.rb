@@ -25,4 +25,15 @@ class TrafficWarehouseTest < ActiveSupport::TestCase
       assert_includes columns, dimension.to_s
     end
   end
+
+  test "what the firewall caught is found by its own index, and passed requests without reading them" do
+    plans = %w[block passed].to_h do |result|
+      warehouse = TrafficWarehouse.new(server_ids: [1], from: 0, to: 10, filters: {waf: result})
+
+      [result, warehouse.send(:rows).select("COUNT(*)").explain.inspect]
+    end
+
+    assert_match "idx_traffic_requests_waf", plans["block"]
+    assert_match(/idx_traffic_requests_filter.*idx_traffic_requests_waf/m, plans["passed"])
+  end
 end

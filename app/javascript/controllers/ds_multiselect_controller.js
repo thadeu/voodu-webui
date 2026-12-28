@@ -12,7 +12,7 @@ export default class extends Controller {
   // emptyLabel — shown when NOTHING is picked (the "none" meaning is the
   // caller's, e.g. "Don't send"). allLabel — shown when EVERY row is picked
   // (e.g. "All destinations").
-  static values = { emptyLabel: String, allLabel: String }
+  static values = { emptyLabel: String, allLabel: String, listNames: Boolean }
 
   connect() {
     this.sync()
@@ -40,6 +40,7 @@ export default class extends Controller {
   // where you cannot select multiple is not one.
   commit() {
     const current = this.selection()
+
     if (current === this.committed) return
 
     this.committed = current
@@ -56,14 +57,13 @@ export default class extends Controller {
     if (this.hasLabelTarget) this.labelTarget.textContent = this.labelFor(checked)
 
     if (this.hasSelectAllLabelTarget) {
-      const all = this.optionTargets.length > 0 && checked.length === this.optionTargets.length
-
-      this.selectAllLabelTarget.textContent = all ? "Clear" : "Select all"
+      this.selectAllLabelTarget.textContent = this.allShownChecked ? "Clear" : "Select all"
     }
   }
 
   labelFor(checked) {
     if (checked.length === 0) return this.emptyLabelValue || "None"
+    if (this.listNamesValue) return checked.map((o) => o.dataset.label).join(", ")
 
     const all = this.optionTargets.length > 0 && checked.length === this.optionTargets.length
 
@@ -73,6 +73,15 @@ export default class extends Controller {
     return `${checked.length} selected`
   }
 
+  // The rows a filter left on screen. Nobody means the ones they cannot see.
+  get shown() {
+    return this.optionTargets.filter((o) => !o.closest("[data-dropdown-target='option']")?.hidden)
+  }
+
+  get allShownChecked() {
+    return this.shown.length > 0 && this.shown.every((o) => o.checked)
+  }
+
   // toggleAll — check every row, or clear them all when they're already all on.
   //
   // Assigning `.checked` fires NOTHING: the change event belongs to user
@@ -80,9 +89,9 @@ export default class extends Controller {
   // applies filters, a dirty-state guard — simply never hears about the most
   // sweeping edit the menu offers. So the event is dispatched by hand.
   toggleAll() {
-    const allChecked = this.optionTargets.length > 0 && this.optionTargets.every((o) => o.checked)
+    const allChecked = this.allShownChecked
 
-    this.optionTargets.forEach((o) => {
+    this.shown.forEach((o) => {
       o.checked = !allChecked
       o.dispatchEvent(new Event("change", { bubbles: true }))
     })

@@ -11,9 +11,8 @@
 #
 # ## Ranges
 #
-#   24h  24 bars of one hour        7d  28 bars of six hours        30d  30 days
-#
-# A range longer than the servers keep requests for reads the hourly totals,
+# TrafficWindow says from when to when, and in which bars. A window that goes
+# further back than the servers keep requests for reads the hourly totals,
 # which know host, country and response only. A filter on anything else cannot
 # be answered there, so it is set aside and SHOWN as set aside
 # (`inactive_filters`), never dropped without a word.
@@ -25,23 +24,9 @@
 class TrafficPageData
   include ActiveSupport::NumberHelper
 
-  Range = Data.define(:key, :label, :bars, :bucket, :days)
-
-  RANGES = [
-    Range.new(key: "24h", label: "last 24 hours", bars: 24, bucket: 1.hour.to_i, days: 1),
-    Range.new(key: "7d", label: "last 7 days", bars: 28, bucket: 6.hours.to_i, days: 7),
-    Range.new(key: "30d", label: "last 30 days", bars: 30, bucket: 1.day.to_i, days: 30)
-  ].index_by(&:key).freeze
-
-  DEFAULT_RANGE = "24h"
-
-  # Free keeps three days of telemetry and shows one here: the shortest window
-  # that is complete on every plan.
-  FREE_RANGE = "24h"
-
   FILTER_LABELS = {
     host: "Host", country: "Country", response: "Response", path: "Path", ip: "IP",
-    browser: "Browser", os: "OS", device: "Device"
+    browser: "Browser", os: "OS", device: "Device", waf: "Firewall"
   }.freeze
 
   # [label, color]. 4xx is amber here and rose on the ingress charts: stacked on
@@ -54,6 +39,14 @@ class TrafficPageData
     TrafficRecord::OTHER_RESPONSE => ["Other", "var(--voodu-muted-2)"]
   }.freeze
 
+  # What the firewall did, [label, color]. See TrafficRequest::WAF_RESULTS.
+  WAF = {
+    "block" => ["Blocked", "var(--voodu-red)"],
+    "slow_down" => ["Slowed down", "var(--voodu-amber)"],
+    "record" => ["Recorded", "var(--voodu-blue)"],
+    "passed" => ["Passed", "var(--voodu-green)"]
+  }.freeze
+
   DEVICES = {
     "desktop" => "Desktop", "mobile" => "Mobile", "tablet" => "Tablet", "bot" => "Bot", "other" => "Unknown"
   }.freeze
@@ -61,6 +54,7 @@ class TrafficPageData
   LISTS = {path: "Paths", ip: "Client IPs", browser: "Browsers", os: "Operating systems", device: "Devices"}.freeze
 
   HOST_ROWS = 12
+
   MAX_VALUE_LENGTH = 500
 
   # From the share of the busiest country to a step of the map's ramp.
@@ -68,50 +62,28 @@ class TrafficPageData
 
   Row = Data.define(:value, :label, :count, :share, :width, :selected, :dimmed)
 
-  attr_reader :servers, :now
+  attr_reader :servers, :now, :window
+
+  delegate :from, :hourly?, :starts, :ticks, to: :window
 
   # show_ips — whether this person may see addresses (`read_traffic_ips`). It is
   # asked here and not in the view: an address that never leaves the database
   # cannot leak from a filter, a chip or a URL.
-  def initialize(servers, params = {}, show_ips: false, retention_days: 90, now: Time.current)
+  #
+  # waf — the WafPageData that names the rules this person may read.
+  def initialize(servers, params = {}, waf: nil, show_ips: false, retention_days: 90, now: Time.current)
     @servers = servers
     @params = params.to_h.symbolize_keys
+    @waf = waf
     @show_ips = show_ips
     @retention_days = retention_days
     @now = now
+    @window = TrafficWindow.new(@params, now: now, retention_days: retention_days, request_days: -> { request_days })
   end
 
   def show_ips? = @show_ips
 
-  # ── Window ──
-
-  def range = @range ||= allowed_range(RANGES.fetch(@params[:range].to_s, RANGES[DEFAULT_RANGE]))
-
-  def range_allowed?(candidate) = candidate.key == FREE_RANGE || candidate.days <= @retention_days
-
-  # Whether this range is answered by the totals: always for 30 days, and for 7
-  # too on a server told to keep its requests for less.
-  def hourly?
-    return @hourly if defined?(@hourly)
-
-    @hourly = range.days > request_days
-  end
-
-  def starts = @starts ||= Array.new(range.bars) { |index| from + index * range.bucket }
-
-  # The first moment of the first bar. Whole hours always, and whole days (or
-  # quarters of one) in the org's own time zone, so "Monday" is their Monday.
-  def from
-    @from ||= begin
-      last = case range.key
-      when "24h" then Time.at(now.to_i - now.to_i % 3600)
-      when "7d" then local_now.beginning_of_day + (local_now.hour / 6) * 6.hours
-      else local_now.beginning_of_day
-      end
-
-      last.to_time - (range.bars - 1) * range.bucket
-    end
-  end
+  def range_allowed?(range) = TrafficWindow.allowed?(range, @retention_days)
 
   # ── Filters ──
 
@@ -133,15 +105,14 @@ class TrafficPageData
     query(requested_filters.merge(dimension => current ? nil : value))
   end
 
-  def query(filters = requested_filters, range_key: range.key)
-    {range: (range_key == DEFAULT_RANGE) ? nil : range_key, **filters}.compact_blank
-  end
+  def query(filters = requested_filters) = {**window.query, **filters}.compact_blank
 
   def label_for(dimension, value)
     case dimension
     when :country then Country.name_of(value)
     when :device then DEVICES.fetch(value, value)
     when :response then response_name(value)
+    when :waf then WAF.fetch(value).first
     else (value == TrafficWarehouse::UNKNOWN) ? "Unknown" : value
     end
   end
@@ -171,7 +142,7 @@ class TrafficPageData
         {family: family, count: count, height: ratio(count, axis_top) * 100, color: color_of(family)} if count.positive?
       }
 
-      {start: start, total: parts.sum { |part| part[:count] }, parts: parts, title: bar_title(start, parts)}
+      {start: start, total: parts.sum { |part| part[:count] }, parts: parts, name: window.name_of(start), title: bar_title(start, parts)}
     end
   end
 
@@ -183,14 +154,6 @@ class TrafficPageData
 
       [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map { |step| (step * magnitude).ceil }.find { |value| value >= peak }
     end
-  end
-
-  # [position in percent, label] along the time axis.
-  def ticks
-    every, format = {"24h" => [6, "%H:%M"], "7d" => [4, "%a %-d"], "30d" => [7, "%b %-d"]}.fetch(range.key)
-
-    starts.each_with_index.select { |_, index| (index % every).zero? }
-      .map { |start, index| [index * 100.0 / range.bars, WebTime.strftime(start, format)] }
   end
 
   # The response toggles. They ignore the response filter, or picking one would
@@ -248,6 +211,22 @@ class TrafficPageData
     rows_for(dimension)
   end
 
+  # ── The requests themselves ──
+
+  def logs
+    @logs ||= TrafficLogs.new(
+      (warehouse unless hourly?), @params, servers: servers, waf: @waf, show_ips: show_ips?, result: filters[:waf]
+    )
+  end
+
+  # What the firewall did with the requests the table is about: this window,
+  # these filters and its search. Like the responses, it ignores its own filter.
+  def waf_results
+    all = logs.results.values.sum
+
+    WAF.keys.map { |result| row(:waf, result, logs.results[result].to_i, all, all) }
+  end
+
   # ── State of the servers ──
 
   def settings = @settings ||= TrafficSetting.index_for(servers)
@@ -293,10 +272,6 @@ class TrafficPageData
 
   private
 
-  def allowed_range(candidate) = range_allowed?(candidate) ? candidate : RANGES[FREE_RANGE]
-
-  def local_now = @local_now ||= WebTime.in_zone(now)
-
   # Every value is bound by the query, so the checks here are for meaning: a
   # response that does not exist, or an address asked for by who may not.
   def requested_filters
@@ -305,6 +280,7 @@ class TrafficPageData
       next unless value.is_a?(String) && value.present? && value.length <= MAX_VALUE_LENGTH
       next if dimension == :ip && !show_ips?
       next if dimension == :response && !RESPONSES.key?(value)
+      next if dimension == :waf && !WAF.key?(value)
 
       [dimension, value]
     }.to_h
@@ -312,7 +288,7 @@ class TrafficPageData
 
   def warehouse
     @warehouse ||= TrafficWarehouse.new(
-      server_ids: servers.map(&:id), from: from, to: now, filters: filters, hourly: hourly?
+      server_ids: servers.map(&:id), from: from, to: window.to, filters: filters, hourly: hourly?
     )
   end
 
@@ -322,15 +298,15 @@ class TrafficPageData
   def previous
     return @previous if defined?(@previous)
 
-    span = range.bars * range.bucket
-    hourly = hourly? || range.key != "24h"
+    span = window.span
+    hourly = hourly? || !day?
     comparable = !hourly || (filters.keys - TrafficWarehouse::HOURLY_DIMENSIONS).empty?
-    before = warehouse.with(from: from - span, to: now - span, hourly: hourly) if comparable
+    before = warehouse.with(from: from - span, to: window.to - span, hourly: hourly) if comparable
 
     @previous = before if before&.reaches?(from - span)
   end
 
-  def series = @series ||= warehouse.without(:response).series(bucket: range.bucket)
+  def series = @series ||= warehouse.without(:response).series(bucket: window.bucket, origin: window.origin)
 
   def shown_series
     filters[:response] ? series.select { |_, family, _, _| family == filters[:response] } : series
@@ -361,23 +337,28 @@ class TrafficPageData
     }
   end
 
+  # Up to one day a visitor is counted once. See TrafficWarehouse#visitors.
+  def day? = window.span <= TrafficWindow::DAY
+
   # No comparison past 24 hours: over days this is a sum of daily uniques, and
-  # today is not over yet.
+  # today is not over yet. The totals only know whole days, so an old window of
+  # some hours says so.
   def visitors_kpi
     count = warehouse.visitors
+    note = day? ? "Of the whole day, not only these hours" : "Sum of each day's unique visitors"
 
     {
       label: "Visitors", value: compact(count), title: number(count),
-      delta: ((range.key == "24h") ? change(count, previous&.visitors) : {text: "Sum of each day's unique visitors"}),
+      delta: ((day? && !hourly?) ? change(count, previous&.visitors) : {text: note}),
       color: "var(--voodu-slate)", points: visitor_points
     }
   end
 
   # The totals keep uniques per day, so bars shorter than a day have no line.
   def visitor_points
-    return [] if hourly? && range.bucket < TrafficRollup::DAY
+    return [] if hourly? && window.bucket < TrafficRollup::DAY
 
-    per_bar = warehouse.visitors_series(bucket: range.bucket)
+    per_bar = warehouse.visitors_series(bucket: window.bucket, origin: window.origin)
 
     points(starts.each_index.map { |index| per_bar[index].to_i }) { |value| count_label(value, "visitor") }
   end
@@ -481,10 +462,9 @@ class TrafficPageData
   def server_names = @server_names ||= servers.to_h { |server| [server.id, server.name] }
 
   def bar_title(start, parts)
-    at = WebTime.strftime(start, (range.key == "30d") ? "%b %-d" : "%b %-d, %H:%M")
     bad = parts.select { |part| part[:family].in?(%w[4xx 5xx]) }.map { |part| "#{number(part[:count])} #{part[:family]}" }
 
-    [at, count_label(parts.sum { |part| part[:count] }, "request"), *bad].join(" · ")
+    [window.name_of(start), count_label(parts.sum { |part| part[:count] }, "request"), *bad].join(" · ")
   end
 
   def response_name(family)

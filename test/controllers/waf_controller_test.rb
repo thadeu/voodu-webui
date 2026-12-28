@@ -196,7 +196,7 @@ class WafControllerTest < ActionDispatch::IntegrationTest
     get traffic_path(server_key: @key, params: {country: "NL", host: "shop.example.com"})
     href = css_select("a").find { |link| link.text == "Create WAF rule" }["href"]
     get href
-    assert_select "input[value='Netherlands']"
+    assert_select "input[value=NL][checked]"
 
     [{response: "4xx"}, {browser: "Chrome"}, {}].each do |filters|
       get traffic_path(server_key: @key, params: filters)
@@ -211,6 +211,36 @@ class WafControllerTest < ActionDispatch::IntegrationTest
       [:patch, enforce_waf_rule_path(server_key: @key, id: rule.id)]].each { |verb, path| public_send(verb, path) }
 
     assert WafRule.exists?(rule.id)
+  end
+
+  test "a country is picked from our own list, with the ones in use on top" do
+    rule = waf_rule(@org, when: [{"field" => "country", "op" => "is_not", "values" => %w[PT BR]}])
+    get edit_waf_rule_path(server_key: @key, id: rule.id)
+
+    picker = "[data-waf-rule-target=slot] [data-picker=country]"
+    assert_equal %w[BR PT], css_select("#{picker} input[checked]").map { |input| input["value"] }
+    assert_equal %w[BR PT], css_select("#{picker} input[type=checkbox]").first(2).map { |input| input["value"] }
+    assert_select "#{picker} input[data-dropdown-target=filter]", 1
+    assert_select "#{picker} [data-ds-multiselect-target=label]", text: "Brazil, Portugal"
+    assert_select "datalist", 0
+
+    patch waf_rule_path(server_key: @key, id: rule.id), params: rule_fields(when: {"0" => {field: "country", op: "is", picks: %w[CN]}})
+    assert_equal [%w[CN]], WafRule.find(rule.id).conditions.map(&:values)
+
+    create(when: {"0" => {field: "country", op: "is"}})
+    assert_response :unprocessable_entity
+  end
+
+  test "a rule has one main button to save it, and Delete is not beside it" do
+    shown = -> { css_select("form[data-controller~=dirty-form] button[name=save]:not([hidden])").map { |button| button.text.strip } }
+
+    get edit_waf_rule_path(server_key: @key, id: waf_rule(@org, action: "record").id)
+    assert_equal ["Save"], shown.call
+
+    get edit_waf_rule_path(server_key: @key, id: waf_rule(@org, name: "Admin", action: "block").id)
+    assert_equal ["Save and record only", "Save and block now"], shown.call, "Enter presses the first one"
+
+    assert_select "form[data-discards-changes] button", text: "Delete rule"
   end
 
   test "a member reads the rules and changes none" do

@@ -26,7 +26,7 @@ class Views::Traffic::Index < Views::Base
   def body
     div(
       class: "px-3.5 vmd:px-6 py-4 vmd:py-5",
-      data: {controller: "polling", polling_interval_value: 30_000}
+      data: {controller: "polling traffic-table", polling_interval_value: 30_000}
     ) do
       turbo_frame_tag(TrafficController::FRAME, target: "_top", **reload) do
         render Components::Traffic::Body.new(data: @data)

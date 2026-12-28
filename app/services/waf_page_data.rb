@@ -107,11 +107,22 @@ class WafPageData
     @latest ||= matches.order(ts_epoch: :desc, id: :desc).limit(LATEST).map do |request|
       Match.new(
         at: Time.at(request.ts_epoch), country: request.country, ip: (request.ip if show_ips?), host: request.host,
-        path: request.path, rule: names[request.waf_rule || ids(request.waf_seen).first] || "A rule that was removed",
+        path: request.path, rule: rule_name(request),
         result: RESULTS.fetch(request.waf, "Recorded")
       )
     end
   end
+
+  # The rule that decided, or the first one that only recorded. nil when no rule
+  # matched.
+  def rule_name(request)
+    id = request.waf_rule || ids(request.waf_seen).first
+
+    names.fetch(id, "A rule that was removed") if id
+  end
+
+  # {id => name} of the rules this person may read.
+  def rule_names = names
 
   # No server records requests: rules work and nobody counts what they do.
   def counting? = servers.any? { |server| TrafficSetting.of(server).options["enabled"] }
@@ -150,7 +161,7 @@ class WafPageData
 
   def recent = TrafficRequest.for_servers(servers).between(now - WINDOW, now + 1)
 
-  def matches = recent.where("waf IS NOT NULL OR waf_seen IS NOT NULL")
+  def matches = recent.waf_matched
 
   # {[result, rule, seen] => requests}
   def counts = @counts ||= matches.group(:waf, :waf_rule, :waf_seen).count

@@ -6,18 +6,21 @@
 # two of them would draw requests that nobody made.
 #
 # The toggles above are the legend AND the filter, each with its number, so no
-# color has to be read alone. The bar under the pointer is read out in the
-# header, where the text never covers the bars beside it.
+# color has to be read alone. One bar at a time says what is inside it: under a
+# pointer, under a finger, or with the arrow keys. A finger can slide over the
+# bars, and what it stops on stays open.
 class Components::Traffic::ResponseCard < Components::Base
-  PLOT_ACTIONS = "pointerover->traffic-chart#show click->traffic-chart#show pointerleave->traffic-chart#clear"
+  PLOT_ACTIONS = "pointerdown->traffic-chart#press pointermove->traffic-chart#move pointerup->traffic-chart#release " \
+                 "pointercancel->traffic-chart#clear pointerleave->traffic-chart#leave " \
+                 "keydown->traffic-chart#key blur->traffic-chart#clear"
 
   def initialize(data:)
     @data = data
   end
 
   def view_template
-    div(data: {controller: "traffic-chart"}) do
-      render(Components::UI::SectionCard.new(title: "Requests by response").with_action { readout }) do
+    div(data: {controller: "traffic-chart", action: "pointerdown@document->traffic-chart#outside"}) do
+      render(Components::UI::SectionCard.new(title: "Requests by response")) do
         div(class: "p-3.5 flex flex-col gap-3.5") do
           toggles
           @data.empty? ? nothing : chart
@@ -28,28 +31,10 @@ class Components::Traffic::ResponseCard < Components::Base
 
   private
 
-  def readout
-    span(data: {traffic_chart_target: "readout"}, class: "text-[12px] text-right text-voodu-text-2 tabular-nums")
-  end
-
   def toggles
-    div(class: "grid grid-cols-2 vmd:flex vmd:flex-wrap gap-1.5 vmd:gap-2") { @data.responses.each { |row| toggle(row) } }
-  end
-
-  def toggle(row)
-    render Components::Traffic::Link.new(
-      query: @data.toggle(:response, row.value), "aria-pressed": row.selected.to_s, role: "button",
-      class: tokens(
-        "flex flex-wrap items-center gap-x-2 px-2.5 py-1.5 min-h-11 vmd:min-h-8 text-[12px] tabular-nums no-underline border transition-colors",
-        row.selected ? "border-voodu-accent-line bg-voodu-accent-dim" : "border-voodu-border hover:bg-voodu-surface-2",
-        ("opacity-55" if row.dimmed)
-      )
-    ) do
-      span(class: "w-2 h-2 shrink-0", style: "background: #{TrafficPageData::RESPONSES.fetch(row.value).last}")
-      span(class: "text-voodu-text-2") { row.label }
-      span(class: "font-medium text-voodu-text") { @data.number(row.count) }
-      span(class: "text-voodu-muted") { @data.percent(row.share) }
-    end
+    render Components::Traffic::Toggles.new(
+      data: @data, dimension: :response, rows: @data.responses, colors: TrafficPageData::RESPONSES.transform_values(&:last)
+    )
   end
 
   def nothing = render(Components::Traffic::Empty.new(data: @data, icon: :ChartBarOutline, height: "h-[225px]"))
@@ -57,9 +42,10 @@ class Components::Traffic::ResponseCard < Components::Base
   def chart
     div(class: "flex gap-2") do
       scale
-      div(class: "flex-1 min-w-0") do
+      div(class: "relative flex-1 min-w-0") do
         plot
         time_axis
+        tooltip
       end
     end
   end
@@ -71,7 +57,11 @@ class Components::Traffic::ResponseCard < Components::Base
   end
 
   def plot
-    div(role: "img", "aria-label": summary, data: {action: PLOT_ACTIONS}, class: "relative flex items-stretch h-[200px] border-b border-voodu-border-2") do
+    div(
+      role: "group", tabindex: "0", "aria-label": "#{summary}. Use the arrow keys to read each bar.",
+      data: {action: PLOT_ACTIONS, traffic_chart_target: "plot"},
+      class: "relative flex items-stretch h-[200px] touch-pan-y select-none border-b border-voodu-border-2"
+    ) do
       [0, 50].each { |top| div(class: "absolute inset-x-0 border-t border-voodu-border pointer-events-none", style: "top: #{top}%") }
 
       @data.bars.each { |bar| column(bar) }
@@ -81,13 +71,49 @@ class Components::Traffic::ResponseCard < Components::Base
   # The whole column takes the pointer, not only the painted part: a quiet hour
   # is three pixels high and still has something to say.
   def column(bar)
-    div(class: "relative flex-1 min-w-0 flex flex-col-reverse items-center hover:bg-voodu-surface-3", data: {readout: bar[:title]}) do
+    div(
+      class: "relative flex-1 min-w-0 flex flex-col-reverse items-center data-[active]:bg-voodu-surface-3",
+      data: {traffic_chart_target: "bar", at: bar[:start].to_i, reading: reading(bar).to_json}
+    ) do
       bar[:parts].each do |part|
         div(
           class: "traffic-bar-part shrink-0 w-2/3 vmd:w-[56%] max-w-6",
           style: "height: #{part[:height].round(2)}%; background: #{part[:color]}"
         )
       end
+    end
+  end
+
+  # What the tooltip says about one bar. {family => [requests, share]}
+  def reading(bar)
+    parts = bar[:parts].to_h { |part| [part[:family], [@data.number(part[:count]), @data.percent(part[:count].fdiv(bar[:total]))]] }
+
+    {name: bar[:name], total: @data.count_label(bar[:total], "request"), parts: parts}
+  end
+
+  # Every row is here, and the script only fills in and hides: the colors and the
+  # names stay in one place. Top to bottom, like the bar.
+  def tooltip
+    div(
+      hidden: true, role: "status", data: {traffic_chart_target: "tooltip"},
+      class: "absolute top-0 left-0 z-10 pointer-events-none min-w-[190px] px-3 py-2.5 whitespace-nowrap tabular-nums " \
+             "text-[12px] border border-voodu-border-2 bg-voodu-surface-2 shadow-lg"
+    ) do
+      div(class: "flex items-baseline justify-between gap-5") do
+        span(class: "text-voodu-muted", data: {traffic_chart_target: "name"})
+        span(class: "font-medium text-voodu-text", data: {traffic_chart_target: "total"})
+      end
+
+      TrafficPageData::RESPONSES.keys.reverse_each { |family| tooltip_row(family) }
+    end
+  end
+
+  def tooltip_row(family)
+    div(hidden: true, class: "flex items-center gap-2 mt-1.5 [&[hidden]]:hidden", data: {traffic_chart_target: "row", family: family}) do
+      span(class: "w-2 h-2 shrink-0", style: "background: #{TrafficPageData::RESPONSES.fetch(family).last}")
+      span(class: "flex-1 text-voodu-text-2") { @data.label_for(:response, family) }
+      span(class: "font-medium text-voodu-text", data: {part: "count"})
+      span(class: "w-11 text-right text-voodu-muted", data: {part: "share"})
     end
   end
 
@@ -102,6 +128,6 @@ class Components::Traffic::ResponseCard < Components::Base
   def summary
     busiest = @data.bars.max_by { |bar| bar[:total] }
 
-    "Requests over the #{@data.range.label}. Busiest: #{busiest[:title]}"
+    "Requests, #{@data.window.label}. Busiest: #{busiest[:title]}"
   end
 end

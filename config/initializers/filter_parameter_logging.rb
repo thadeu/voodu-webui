@@ -14,5 +14,8 @@ Rails.application.config.filter_parameters += [
 
   # The IP filter of the Traffic screen. Anchored: a plain :ip also matches
   # "script", "description" and every other word with those two letters.
-  /\Aip\z/
+  /\Aip\z/,
+
+  # The search of the WAF Logs, where people type addresses too.
+  :log_query, :log_value
 ]

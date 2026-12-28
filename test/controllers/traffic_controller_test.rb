@@ -2,9 +2,11 @@
 
 require "test_helper"
 require "traffic_test_helper"
+require "waf_test_helper"
 
 class TrafficControllerTest < ActionDispatch::IntegrationTest
   include TrafficTestHelper
+  include WafTestHelper
 
   fixtures :all
 
@@ -14,7 +16,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
     clear_traffic
     @server = servers(:alpha)
     @key = @server.key
-    record_traffic(@server, traffic_line("a", at: 1.hour.ago, path: "/checkout", ip: "198.51.100.9"))
+    record_traffic(@server, traffic_line("a", at: 10.minutes.ago, path: "/checkout", ip: "198.51.100.9"))
   end
 
   teardown { clear_traffic }
@@ -55,8 +57,24 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the time and the interval reach every block, and every link keeps them" do
+    dates = {range: "custom", from: 3.hours.ago.utc.iso8601, until: 1.hour.ago.utc.iso8601, interval: "5m"}
+
+    get traffic_path(server_key: @key, params: {**dates, country: "BR"})
+    page = Nokogiri::HTML5(response.body)
+    query_of = ->(url) { Rack::Utils.parse_query(URI(url).query).symbolize_keys }
+
+    BLOCKS.each { |name| assert_equal({**dates, country: "BR"}, query_of.call(page.at_css("#traffic-#{name}")["src"]), name) }
+
+    clear = page.css("a").find { |link| link.text == "Clear filters" }
+    assert_equal dates, query_of.call(clear["href"])
+
+    form = page.at_css("form[data-controller='time-range-filter']")
+    assert_equal ["traffic", "5m", "BR"], [form["data-turbo-frame"], *%w[interval country].map { |name| form.at_css("[name=#{name}]")["value"] }]
+  end
+
   test "a filter reaches every block" do
-    record_traffic(@server, traffic_line("b", at: 1.hour.ago, country: "US", path: "/other"))
+    record_traffic(@server, traffic_line("b", at: 10.minutes.ago, country: "US", path: "/other"))
 
     assert_match "/checkout", block("path", country: "BR")
     assert_no_match "/other", block("path", country: "BR")
@@ -67,7 +85,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   test "no filter is lost on the way to a block, to a link or back to the page" do
     filters = {
       host: "a.example.com", country: "BR", response: "5xx", path: "/x", ip: "198.51.100.9",
-      browser: "curl", os: "Linux", device: "bot"
+      browser: "curl", os: "Linux", device: "bot", waf: "block"
     }
 
     assert_equal TrafficPageData::FILTER_LABELS.keys.sort, filters.keys.sort
@@ -85,7 +103,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the numbers of one host are the numbers of that host" do
-    record_traffic(@server, traffic_line("b", at: 1.hour.ago, host: "api.example.com", path: "/only-api"))
+    record_traffic(@server, traffic_line("b", at: 10.minutes.ago, host: "api.example.com", path: "/only-api"))
 
     get traffic_path(server_key: @key, params: {host: "api.example.com"})
     source = Nokogiri::HTML5(response.body).at_css("#traffic-path")["src"]
@@ -114,13 +132,13 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
       assert_equal traffic_path(server_key: @key), with_filter.css("a").find { |a| a.text == "Clear filters" }["href"], name
     end
 
-    record_traffic(servers(:gamma), traffic_line("g", at: 1.hour.ago))
+    record_traffic(servers(:gamma), traffic_line("g", at: 10.minutes.ago))
     TrafficRequest.where(server_id: @server.id).delete_all
 
     BLOCKS.excluding("notices", "filters", "kpis").each do |name|
       text = Nokogiri::HTML5.fragment(block(name)).text
 
-      assert_match "No requests in the last 24 hours", text, name
+      assert_match "No requests in the last hour", text, name
       assert_no_match "Clear filters", text, name
     end
   end
@@ -133,10 +151,15 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "each bar can be read out" do
-    readouts = Nokogiri::HTML5.fragment(block("responses")).css("[data-readout]").map { |bar| bar["data-readout"] }
+    record_traffic(@server, traffic_line("b", at: 10.minutes.ago, status: 500), traffic_line("c", at: 10.minutes.ago), traffic_line("d", at: 10.minutes.ago))
 
-    assert_equal 24, readouts.size
-    assert_equal 1, readouts.count { |text| text.include?("· 1 request") }
+    html = Nokogiri::HTML5.fragment(block("responses"))
+    readings = html.css("[data-reading]").map { |bar| JSON.parse(bar["data-reading"]) }
+    busy = readings.reject { |reading| reading["parts"].empty? }
+
+    assert_equal 60, readings.size
+    assert_equal [["4 requests", {"2xx" => ["3", "75.0%"], "5xx" => ["1", "25.0%"]}]], busy.map { |reading| reading.values_at("total", "parts") }
+    assert_equal TrafficPageData::RESPONSES.keys.reverse, html.css("[data-family]").map { |row| row["data-family"] }
   end
 
   test "one block that fails says so in its own frame" do
@@ -151,6 +174,88 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
     get traffic_block_path(server_key: @key, block: "hosts", country: "BR")
 
     assert_redirected_to traffic_path(server_key: @key, country: "BR")
+  end
+
+  test "the requests say what the firewall did and which rule it was" do
+    rule = waf_rule(@server.org, name: "No scanners")
+    record_traffic(@server, traffic_line("b", at: 1.minute.ago, path: "/.env", status: 403, waf: "block", waf_rule: rule.id))
+    rows = ->(html) { Nokogiri::HTML5.fragment(html).css("tbody tr").map { |row| row.text.squish } }
+
+    all = rows.call(block("waf_logs"))
+
+    assert_match(/Blocked.*No scanners.*GET \/\.env.*403/, all.first)
+    assert_match(/Passed.*–.*\/checkout/, all.last)
+    assert_equal 1, rows.call(block("waf_logs", waf: "block")).size
+  end
+
+  test "order, pages and search stay in the frame of the table and keep the filters" do
+    11.times { |index| record_traffic(@server, traffic_line("m#{index}", at: 1.minute.ago)) }
+    html = Nokogiri::HTML5.fragment(block("waf_logs", country: "BR", log_query: "status:200", sort: "path"))
+    links = html.css("th a, nav a")
+
+    assert_equal ["traffic-waf_logs"], links.map { |link| link["data-turbo-frame"] }.uniq
+    assert_equal 10, html.css("tbody tr").size
+    assert_equal "ascending", html.at_css("th[aria-sort]")["aria-sort"]
+
+    links.each do |link|
+      query = Rack::Utils.parse_query(URI(link["href"]).query)
+
+      assert_equal ["BR", "status:200"], query.values_at("country", "log_query"), link.text
+    end
+
+    get html.at_css("nav a[aria-label=Next]")["href"], headers: {"Turbo-Frame" => "traffic-waf_logs"}
+    assert_equal 2, Nokogiri::HTML5.fragment(response.body).css("tbody tr").size
+  end
+
+  test "the address of the page gives the table its state back" do
+    state = {log_query: "status:>=400", sort: "-ms", rows: 25}
+
+    get traffic_path(server_key: @key, params: state)
+    page = Nokogiri::HTML5(response.body)
+
+    assert_equal traffic_block_path(server_key: @key, block: "waf_logs", params: state), page.at_css("#traffic-waf_logs")["src"]
+    assert_equal traffic_block_path(server_key: @key, block: "kpis"), page.at_css("#traffic-kpis")["src"]
+
+    get traffic_block_path(server_key: @key, block: "waf_logs", params: state)
+    assert_redirected_to traffic_path(server_key: @key, params: state)
+  end
+
+  test "each tag has a link that takes only it away" do
+    html = Nokogiri::HTML5.fragment(block("waf_logs", country: "BR", log_query: "status:>=200 path:/checkout*"))
+    remove = html.css("a[aria-label^=Remove]")
+
+    assert_equal ["Remove Status at least 200", "Remove Path starts with /checkout"], remove.map { |link| link["aria-label"] }
+    assert_equal traffic_block_path(server_key: @key, block: "waf_logs", params: {country: "BR", log_query: "path:/checkout*"}), remove.first["href"]
+  end
+
+  # With a second text box in the form, a browser ignores Enter.
+  test "the filter bar is alone in its form" do
+    form = Nokogiri::HTML5.fragment(block("waf_logs")).at_css("form[role=search]")
+
+    assert_equal 1, form.css("input:not([type=hidden])").size
+    assert_equal 1, form.css("button[type=submit]").size
+  end
+
+  test "the values for the menu follow the page, and addresses are for who may read them" do
+    values = lambda do |**params|
+      get traffic_log_values_path(server_key: @key, params: params)
+
+      response.parsed_body.map { |option| option["value"] }
+    end
+
+    assert_equal ["/checkout"], values.call(field: "path")
+    assert_empty values.call(field: "path", country: "US")
+    assert_equal ["198.51.100.9"], values.call(field: "ip")
+
+    sign_in_as(email: users(:contractor).email)
+    assert_empty values.call(field: "ip")
+  end
+
+  test "a search that cannot be read says why and shows nothing" do
+    html = Nokogiri::HTML5.fragment(block("waf_logs", log_query: "colour:red"))
+
+    assert_match 'There is no field "colour"', html.at_css("[role=alert]").text
+    assert_empty html.css("tbody tr")
   end
 
   test "an owner sees addresses" do
@@ -168,10 +273,14 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
       assert_no_match "198.51.100.9", block(name).gsub("ip=198.51.100.9", ""), name
       assert_no_match "198.51.100.9", block(name, ip: "198.51.100.9"), name
     end
+
+    %w[ip:198.51.100.9 198.51.100.9].each do |search|
+      assert_empty Nokogiri::HTML5.fragment(block("waf_logs", log_query: search)).css("tbody tr"), "a guess is not confirmed"
+    end
   end
 
   test "a member sees only the servers they were given" do
-    record_traffic(servers(:beta), traffic_line("b", at: 1.hour.ago, path: "/secret"))
+    record_traffic(servers(:beta), traffic_line("b", at: 10.minutes.ago, path: "/secret"))
     assert_match "/secret", block("path")
 
     sign_in_as(email: users(:contractor).email)
@@ -179,7 +288,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the traffic of another org never shows" do
-    record_traffic(servers(:gamma), traffic_line("g", at: 1.hour.ago, path: "/globex"))
+    record_traffic(servers(:gamma), traffic_line("g", at: 10.minutes.ago, path: "/globex"))
 
     assert_no_match "/globex", block("path")
   end
@@ -208,7 +317,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a path that is markup is shown as text" do
-    record_traffic(@server, traffic_line("x", at: 1.hour.ago, path: "/<script>alert(1)</script>"))
+    record_traffic(@server, traffic_line("x", at: 10.minutes.ago, path: "/<script>alert(1)</script>"))
 
     assert_no_match "<script>alert(1)", block("path")
   end
@@ -216,7 +325,7 @@ class TrafficControllerTest < ActionDispatch::IntegrationTest
   test "the address in a filter stays out of the request log" do
     filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
 
-    assert_equal({"ip" => "[FILTERED]", "script" => "a", "zip" => "b"}, filter.filter({"ip" => "1.2.3.4", "script" => "a", "zip" => "b"}))
+    assert_equal({"ip" => "[FILTERED]", "log_query" => "[FILTERED]", "script" => "a", "zip" => "b"}, filter.filter({"ip" => "1.2.3.4", "log_query" => "ip:1.2.3.4", "script" => "a", "zip" => "b"}))
   end
 
   private

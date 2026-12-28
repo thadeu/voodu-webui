@@ -82,6 +82,21 @@ class WafRuleForm
     values.join(", ")
   end
 
+  # The fields with a closed list are picked, and the others are typed.
+  PICKED = {
+    "country" => -> { Country.options },
+    "method" => -> { WafCondition::METHODS.map { |verb| [verb, verb] } }
+  }.freeze
+
+  # [value, label] pairs with the ones in use on top, where they can be found
+  # and taken out. One that is not on the list stays: it is in the rule.
+  def self.picks(field, values = [])
+    options = PICKED.fetch(field).call.to_a
+    known = options.map(&:first)
+
+    [*(values - known).map { |value| [value, value] }, *options].partition { |value, _| values.include?(value) }.flatten(1)
+  end
+
   def limit = rule.limit || DEFAULT_LIMIT
 
   # ── Where ──
@@ -125,6 +140,7 @@ class WafRuleForm
       next unless row.respond_to?(:values_at)
 
       field, op, text = row.values_at(:field, :op, :text).map(&:to_s)
+      text = Array(row[:picks]).join(",") if PICKED.key?(field) && row[:picks]
       next if text.blank?
 
       WafCondition.parse(field: field, op: op, text: text).to_h

@@ -11,6 +11,7 @@ class Components::Traffic::Block < Components::Base
     "filters" => ["FilterSelects", "h-9"],
     "kpis" => ["KpiGrid", "h-[280px] vmd:h-[148px]"],
     "responses" => ["ResponseCard", "h-[420px] vmd:h-[340px]", "Requests by response"],
+    "waf_logs" => ["WafLogs", "h-[720px] vmd:h-[570px]", "WAF Logs"],
     "places" => ["Places", "h-[560px] xl:h-[440px]", "Where requests come from"],
     "hosts" => ["HostsTable", "h-[320px]", "Hosts"]
   }.freeze
@@ -34,11 +35,14 @@ class Components::Traffic::Block < Components::Base
 
   def view_template
     render Components::Traffic::LazyFrame.new(
-      id: self.class.frame_id(@name), src: traffic_block_path(block: @name, params: @data.query), title: title, height: height
+      id: self.class.frame_id(@name), src: traffic_block_path(block: @name, params: query), title: title, height: height
     )
   end
 
   private
+
+  # Only the table has a state besides the filters.
+  def query = (@name == "waf_logs") ? {**@data.query, **@data.logs.query} : @data.query
 
   def height = LISTS.include?(@name) ? LIST_HEIGHT : CARDS.fetch(@name)[1]
 

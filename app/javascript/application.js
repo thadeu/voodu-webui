@@ -1,4 +1,5 @@
 // Entry point for the build script in your package.json
+import "./before_pop"
 import "@hotwired/turbo-rails"
 import "./turbo_actions/alerts"
 import "./turbo_actions/activity"

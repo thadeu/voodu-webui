@@ -11,7 +11,7 @@ class Components::Waf::Latest < Components::Base
 
   def view_template
     card = Components::UI::SectionCard.new(title: "Latest matches").with_action do
-      a(href: traffic_path, data: {turbo_frame: "_top"}, class: "text-[12px] text-voodu-link no-underline hover:underline") { "See in Analytics" }
+      a(href: traffic_path(params: {range: "24h"}), data: {turbo_frame: "_top"}, class: "text-[12px] text-voodu-link no-underline hover:underline") { "See in Analytics" }
     end
 
     render card do

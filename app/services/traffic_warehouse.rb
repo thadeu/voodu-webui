@@ -22,12 +22,14 @@ class TrafficWarehouse
   # rows of a list add up to the total above it.
   NULLABLE = %i[country browser os].freeze
 
-  def initialize(server_ids:, from:, to:, filters: {}, hourly: false)
+  # search — [sql, *binds] of a TrafficQuery, on top of the filters.
+  def initialize(server_ids:, from:, to:, filters: {}, hourly: false, search: nil)
     @server_ids = server_ids
     @from = from.to_i
     @to = to.to_i
     @filters = filters.compact_blank
     @hourly = hourly
+    @search = search
 
     unsupported = @hourly ? @filters.keys - HOURLY_DIMENSIONS : []
     raise UnsupportedFilter, unsupported.join(", ") if unsupported.any?
@@ -38,12 +40,13 @@ class TrafficWarehouse
   def without(dimension) = with(filters: @filters.except(dimension))
 
   def with(**changes)
-    self.class.new(server_ids: @server_ids, from: @from, to: @to, filters: @filters, hourly: @hourly, **changes)
+    self.class.new(server_ids: @server_ids, from: @from, to: @to, filters: @filters, hourly: @hourly, search: @search, **changes)
   end
 
-  # Requests and bytes by response, per slice of `bucket` seconds.
-  def series(bucket:)
-    index = "(ts_epoch - #{@from}) / #{bucket.to_i}"
+  # Requests and bytes by response, per slice of `bucket` seconds. `origin` is
+  # when slice 0 starts, which may be before the window does.
+  def series(bucket:, origin: @from)
+    index = "(ts_epoch - #{origin.to_i}) / #{bucket.to_i}"
 
     rows.group(sql(index), response).pluck(sql(index), response, requests, bytes)
   end
@@ -58,10 +61,10 @@ class TrafficWarehouse
     rows.distinct.count(:visitor)
   end
 
-  def visitors_series(bucket:)
-    return daily_visitors(bucket.to_i) if @hourly
+  def visitors_series(bucket:, origin: @from)
+    return daily_visitors(bucket.to_i, origin.to_i) if @hourly
 
-    index = "(ts_epoch - #{@from}) / #{bucket.to_i}"
+    index = "(ts_epoch - #{origin.to_i}) / #{bucket.to_i}"
 
     rows.group(sql(index)).distinct.count(:visitor)
   end
@@ -82,6 +85,32 @@ class TrafficWarehouse
     else
       rows.group(column_of(dimension)).distinct.count(:visitor)
     end
+  end
+
+  # {result => requests}, see TrafficRequest::WAF_RESULTS. Only what a rule
+  # matched is read, and the rest of the total passed.
+  def waf_results
+    matched = rows.waf_matched.group(sql(TrafficRequest::WAF_SQL)).count
+    caught = matched.except("passed")
+
+    {**caught, "passed" => requests_total - caught.values.sum}
+  end
+
+  # One page of requests. The ids first: ordering them needs no more than the
+  # columns of the index, and the rows are read only for the page itself.
+  def page(order:, limit:, offset: 0)
+    ids = rows.order(sql(order)).limit(limit).offset(offset).pluck(:id)
+
+    TrafficRequest.where(id: ids).index_by(&:id).values_at(*ids).compact
+  end
+
+  # Values of one column that contain a text, as [value, requests]. The column
+  # comes from TrafficQuery::TEXT or NUMBERS, never from the URL.
+  def values(column, containing: "", limit: 30)
+    scope = rows.group(sql(column)).order(sql("2 DESC"), sql("1")).limit(limit)
+    scope = scope.where("CAST(#{column} AS TEXT) LIKE ? ESCAPE '\\'", "%#{TrafficRequest.sanitize_sql_like(containing)}%") if containing.present?
+
+    scope.pluck(sql(column), requests)
   end
 
   # One row per server and host: requests, bytes and server errors.
@@ -115,8 +144,8 @@ class TrafficWarehouse
 
   # A bar starts at midnight in the org's time zone and a total at midnight
   # UTC: each total goes to the bar it overlaps the most.
-  def daily_visitors(bucket)
-    index = "MAX(0, CAST(ROUND((ts_epoch - #{@from}) / #{bucket}.0) AS INTEGER))"
+  def daily_visitors(bucket, origin)
+    index = "MAX(0, CAST(ROUND((ts_epoch - #{origin}) / #{bucket}.0) AS INTEGER))"
 
     days.group(sql(index)).sum(:visitors)
   end
@@ -124,16 +153,28 @@ class TrafficWarehouse
   def model = @hourly ? TrafficHour : TrafficRequest
 
   def rows
-    @rows ||= @filters.reduce(model.where(server_id: @server_ids).between(@from, @to)) do |scope, (dimension, value)|
+    @rows ||= @filters.reduce(@search ? window.where(@search) : window) do |scope, (dimension, value)|
       narrow(scope, dimension, value)
     end
   end
 
+  def window = model.where(server_id: @server_ids).between(@from, @to)
+
   def narrow(scope, dimension, value)
+    return narrow_waf(scope, value) if dimension == :waf
     return scope.with_response(value) if dimension == :response && !@hourly
     return scope.where(dimension => nil) if value == UNKNOWN && NULLABLE.include?(dimension) && !@hourly
 
     scope.where(dimension => value)
+  end
+
+  # The few a rule caught come from their own index. "Passed" is everything but
+  # those, so the big part of the read stays on the index of the filters.
+  def narrow_waf(scope, value)
+    results = TrafficRequest::WAF_SQL
+    return scope.waf_matched.where("#{results} = ?", value) unless value == "passed"
+
+    scope.where.not(id: window.waf_matched.where("#{results} <> 'passed'").select(:id))
   end
 
   # Uniques of each UTC day the window touches. `open` is the dimension the

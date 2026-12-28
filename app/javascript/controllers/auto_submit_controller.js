@@ -9,4 +9,9 @@ export default class extends Controller {
   submit() {
     this.element.requestSubmit()
   }
+
+  // Puts back what the page was drawn with, when the submit was called off.
+  reset() {
+    this.element.reset()
+  }
 }

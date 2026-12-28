@@ -32,6 +32,9 @@ class WafCondition
     "not_contains" => "does not contain"
   }.freeze
 
+  # What a method can be picked from. The last ones are only seen in scans.
+  METHODS = %w[GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT PROPFIND].freeze
+
   MAX_VALUES = 1000
 
   # A server reads the whole User-Agent and keeps only the browser's name. These

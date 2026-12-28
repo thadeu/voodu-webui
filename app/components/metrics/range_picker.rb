@@ -32,7 +32,12 @@ class Components::Metrics::RangePicker < Components::Base
   #   response swaps #chart-modal-body in place. Default false = the grid's
   #   full-page `_top` advance. Same knob as IntervalPicker — one range control
   #   serves both surfaces so the modal has the custom chip too.
-  def initialize(range:, custom: false, from_iso: nil, until_iso: nil, extra_params: {}, base_path: nil, turbo_stream: false)
+  # @param ranges       [Array<String>] the presets, for a page with others
+  # @param locked       [Array<String>] presets the plan does not have. Shown and
+  #   not hidden: a range that is simply missing looks like a bug.
+  # @param frame        [String] the turbo-frame the form lands in
+  def initialize(range:, custom: false, from_iso: nil, until_iso: nil, extra_params: {}, base_path: nil, turbo_stream: false,
+    ranges: RANGES, locked: [], frame: "_top")
     @range = range.to_s
     @custom = custom
     @from_iso = from_iso
@@ -40,6 +45,9 @@ class Components::Metrics::RangePicker < Components::Base
     @extra_params = extra_params
     @base_path = base_path
     @turbo_stream = turbo_stream
+    @ranges = ranges
+    @locked = locked
+    @frame = frame
   end
 
   def view_template
@@ -55,7 +63,7 @@ class Components::Metrics::RangePicker < Components::Base
         action: "submit->time-range-filter#normalizeDates",
         # Modal submits as a turbo-stream (swaps the modal body in place);
         # the grid advances the whole page in the top frame.
-        **(@turbo_stream ? {turbo_stream: "true"} : {turbo_frame: "_top", turbo_action: "advance"})
+        **(@turbo_stream ? {turbo_stream: "true"} : {turbo_frame: @frame, turbo_action: "advance"})
       },
       class: "flex items-center gap-2"
     ) do
@@ -85,7 +93,9 @@ class Components::Metrics::RangePicker < Components::Base
       aria: {label: "Time range"},
       class: "inline-flex items-stretch border border-voodu-border bg-voodu-surface"
     ) do
-      RANGES.each_with_index do |r, i|
+      @ranges.each_with_index do |r, i|
+        next locked_preset(r) if @locked.include?(r)
+
         active = !@custom && r == @range
 
         button(
@@ -104,6 +114,17 @@ class Components::Metrics::RangePicker < Components::Base
           )
         ) { r }
       end
+    end
+  end
+
+  def locked_preset(range)
+    span(
+      class: "tooltip-end inline-flex items-center justify-center gap-1 px-2.5 h-8 font-voodu-mono text-[11px] font-bold " \
+             "border-l border-voodu-border text-voodu-muted-2 cursor-not-allowed",
+      "aria-disabled": "true", "aria-label": "#{range}, available on Pro", data: {tooltip: "Available on Pro"}
+    ) do
+      render Icon::LockClosedOutline.new(class: "hidden vmd:block w-3 h-3")
+      plain range
     end
   end
 

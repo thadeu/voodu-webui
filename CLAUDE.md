@@ -183,6 +183,8 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
 - `traffic_requests` (7 days), `traffic_hourly` (30 days) and `traffic_daily`
   (unique visitors per UTC day). Totals are always **recomputed** by
   `TrafficRollup`, never added to: the same delivery may come twice.
+- `TrafficWindow` owns the range, the custom dates and the interval of the bars.
+  The interval never moves the window, so it never changes a total.
 - A range longer than the servers keep requests for reads the totals, which know
   host, country and response only. `TrafficWarehouse` raises on any other
   filter; `TrafficPageData#inactive_filters` shows it as not applied.
@@ -211,6 +213,19 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
     that is not behind Cloudflare it would refuse everybody.
   - `waf_seen` is the list of rules that only recorded (",id,id"); `waf`/`waf_rule`
     is the one that decided.
+- **WAF Logs** (`TrafficLogs`, `Components::Traffic::WafLogs`): every request with
+  what the firewall did. Search, order and pages run in the database over the whole
+  range, and the numbers above the table follow the range, the filters and the search.
+  - `TrafficRequest::WAF_SQL` splits every request in four (blocked, slowed down,
+    recorded, passed), and the `waf` filter uses the same four.
+  - `TrafficQuery` is the search: Elasticsearch syntax (`status:>=400 AND path:/.git*`).
+    One that cannot be read matches nothing and says why, and `ip:` does not exist
+    for who may not read addresses.
+  - `Components::Traffic::LogFilter` draws that search as tags (`TrafficQueryTerms`
+    splits it) and `log_filter_controller.js` writes it: field, condition, value.
+    The search text is the only state, so a tag must always be a valid piece of it.
+  - The table is a frame, so `traffic_table_controller.js` keeps its state in the
+    address of the page and gives it to every request that draws the page again.
 - **Alerts**: `TrafficAlert` gives the numbers and the details of the three Traffic
   metrics (`AlertRule::TRAFFIC_KINDS`), and `TrafficAlertSwitches` is the Alerts
   section of Configurations. Details go out by e-mail and webhook: never an IP.
