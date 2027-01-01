@@ -69,6 +69,14 @@ class Org < ApplicationRecord
     update!(waf: waf.merge("mode" => mode || waf["mode"].presence || "block", "hosts" => hosts))
   end
 
+  # Where this console answers: the address it is configured with, and the ones
+  # it was used from.
+  def console_hosts
+    configured = ENV["APP_BASE_URL"].present? ? URI(ENV["APP_BASE_URL"]).host : nil
+
+    [configured, *waf["hosts"]].compact_blank.uniq.sort
+  end
+
   # to_param — URLs use the opaque short_id (shorter than the uuid, still
   # non-guessable). The route constraint (M1) matches the 8-char shape.
   def to_param

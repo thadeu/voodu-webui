@@ -46,11 +46,7 @@ class WafDocument
 
   # The address of this console never goes through the rules. It may run behind
   # the very server it is configuring, and a bad rule would lock its author out.
-  def protected_hosts
-    configured = ENV["APP_BASE_URL"].present? ? URI(ENV["APP_BASE_URL"]).host : nil
-
-    [configured, *@org.waf["hosts"]].compact_blank.uniq.sort
-  end
+  def protected_hosts = @org.console_hosts
 
   private
 

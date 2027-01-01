@@ -35,6 +35,24 @@ class TrafficDigestServiceTest < ActiveSupport::TestCase
     assert_equal 3, TrafficDay.where(host: nil, country: nil, response: nil).sum(:visitors)
   end
 
+  test "the use of this console is not a visit, and who knocks at its door is" do
+    @server.org.update!(waf: {"hosts" => ["console.test"]})
+    other_org = orgs(:globex).short_id
+    lines = {
+      "page" => ["console.test", "/#{@server.org.short_id}/abc123/traffic"], "colleague" => ["console.test", "/#{other_org}"],
+      "socket" => ["console.test", "/cable"], "sign-in" => ["console.test", "/sign-in"], "scan" => ["console.test", "/.env"],
+      "no such org" => ["console.test", "/Zz9Zz9Zz/x"], "another site" => ["shop.test", "/#{other_org}/x"]
+    }.map { |id, (host, path)| traffic_line(id, at: NOW - 5.minutes, host: host, path: path) }
+
+    deliver(*lines)
+    assert_equal ["another site", "no such org", "scan", "sign-in"], TrafficRequest.pluck(:request_id).sort
+    assert_equal 4, TrafficHour.sum(:requests)
+
+    TrafficSetting.for_update(@server).change!("ignore_console" => false)
+    deliver(*lines)
+    assert_equal 7, TrafficRequest.count
+  end
+
   test "a later delivery adds to the hour instead of replacing it" do
     deliver(traffic_line("a", at: NOW - 10.minutes))
     deliver(traffic_line("b", at: NOW - 5.minutes))

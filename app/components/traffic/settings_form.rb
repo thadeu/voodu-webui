@@ -51,6 +51,7 @@ class Components::Traffic::SettingsForm < Components::Base
       toggle("enabled", "Turn off to stop recording requests. The sites keep working.")
       toggle("ignore_assets", "Images, CSS, JavaScript and fonts.")
       toggle("ignore_health_checks", "Requests to /up, /health and /healthz.")
+      toggle("ignore_console", "The pages of Voodu that you and your team open while signed in. Its public pages, such as the sign-in, still count.")
       addresses("ignore_ips", "Your office, your uptime monitor. One address or range per line. They are not counted.", "192.0.2.40\n198.51.100.0/28")
     end
   end

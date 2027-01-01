@@ -8,7 +8,8 @@
 # so a request is an upsert by its id and the totals are recomputed.
 #
 # Two things never enter the warehouse: a request older than the operator
-# keeps, and the address of one older than the IP window. The server already
+# keeps, and the address of one older than the IP window. The use of this console
+# stays out too, unless somebody wants it (TrafficConsoleVisit). The server already
 # removes both; a digest that waited in the queue is why it is checked again.
 class TrafficDigestService
   BATCH_SIZE = 500
@@ -34,6 +35,7 @@ class TrafficDigestService
     setting = TrafficSetting.of(server)
     @keep_from = now - setting.request_window
     @ip_from = now - setting.ip_window
+    @console = TrafficConsoleVisit.new(server.org) if setting.options["ignore_console"]
   end
 
   def ingest(io)
@@ -61,6 +63,7 @@ class TrafficDigestService
     record = JSON.parse(line.scrub)
     return nil unless record.is_a?(Hash)
     return nil if record.values_at("id", "ts", "host", "status").any?(&:blank?)
+    return nil if @console&.include?(record)
 
     at = Time.iso8601(record["ts"])
     return nil if at < @keep_from

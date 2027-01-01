@@ -60,6 +60,7 @@ class TrafficSettingsForm
     "group_paths" => Toggle.new,
     "ignore_assets" => Toggle.new,
     "ignore_health_checks" => Toggle.new,
+    "ignore_console" => Toggle.new,
     "ignore_ips" => Addresses.new,
     "request_days" => Choice.new([[1, "1 day"], [3, "3 days"], [7, "7 days"], [14, "14 days"]]),
     "hourly_days" => Choice.new([[30, "30 days"], [90, "90 days"]]),
@@ -73,7 +74,8 @@ class TrafficSettingsForm
   LABELS = {
     "enabled" => "Collect traffic", "ip_mode" => "Client IP", "ip_hours" => "Delete IPs after",
     "group_paths" => "Group IDs in paths", "ignore_assets" => "Skip static files",
-    "ignore_health_checks" => "Skip health checks", "ignore_ips" => "Skip these IPs",
+    "ignore_health_checks" => "Skip health checks",
+    "ignore_console" => "Skip this console", "ignore_ips" => "Skip these IPs",
     "request_days" => "Each request", "hourly_days" => "Hourly totals", "disk_limit_mb" => "Disk limit",
     "trust_cloudflare" => "Trust Cloudflare", "trusted_proxies" => "Other trusted proxies",
     "https_redirect" => "Send HTTP to HTTPS",

@@ -5,6 +5,7 @@
 #   payload  what the operator asked for HERE:
 #              wanted       options the server has not accepted yet
 #              hourly_days  how long this console keeps the totals
+#              ignore_console  leave out the use of this console itself
 #              erasures     deletions still to be confirmed (TrafficErasure)
 #              waf_turn_on  somebody asked to undo `vd waf off` (WafSync)
 #   status   what the server last answered, and when. The screen reads this and
@@ -35,8 +36,9 @@ class TrafficSetting < ApplicationRecord
     "https_redirect" => false
   }.freeze
 
-  # Options that live only on this side: the server keeps no hourly totals.
-  LOCAL_DEFAULTS = {"hourly_days" => 30}.freeze
+  # Options that live only on this side: the server keeps no hourly totals, and
+  # does not know which requests are this console (TrafficConsoleVisit).
+  LOCAL_DEFAULTS = {"hourly_days" => 30, "ignore_console" => true}.freeze
 
   # How long a server may go unheard before the screen says so.
   SILENT_AFTER = 5.minutes
