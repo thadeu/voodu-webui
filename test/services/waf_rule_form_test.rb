@@ -50,6 +50,12 @@ class WafRuleFormTest < ActiveSupport::TestCase
     assert_nil payload_of(limit_requests: "60", limit_window: "600")["limit"], "only a limit has a limit"
   end
 
+  test "the conditions keep the order of the rows, not of their numbers" do
+    rows = {"7" => {field: "host", op: "is", text: "a.test"}, "0" => {field: "path", op: "is", text: "/a"}}
+
+    assert_equal %w[host path], payload_of(when: rows)["when"].pluck("field")
+  end
+
   test "an empty row is not a condition, and nonsense is not an error page" do
     assert_equal %w[BR PT], payload_of(when: {"0" => {field: "country", op: "is", picks: %w[BR PT]}})["when"][0]["values"]
     assert_equal 1, payload_of(when: {"0" => {field: "path", op: "is", text: "/a"}, "1" => {field: "ip", op: "is", text: " "}})["when"].size

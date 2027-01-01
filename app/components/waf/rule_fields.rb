@@ -13,6 +13,9 @@ class Components::Waf::RuleFields < Components::Base
 
   LABEL = "text-[12px] text-voodu-text-2"
 
+  # handle, field, comparison, [value], remove. On a phone the value goes below.
+  ROW_COLUMNS = "grid-cols-[20px_1fr_1fr_40px] vmd:grid-cols-[20px_130px_180px_minmax(0,1fr)_36px]"
+
   def initialize(form:)
     @form = form
     @rule = form.rule
@@ -68,7 +71,7 @@ class Components::Waf::RuleFields < Components::Base
     fieldset(class: "m-0 p-0 border-0 min-w-0") do
       legend(class: tokens(LABEL, "p-0 mb-1.5")) { "When all of these are true" }
 
-      div(class: "flex flex-col gap-2.5", data: {waf_rule_target: "rows"}) do
+      div(class: "flex flex-col gap-2.5", data: {controller: "sort-rows", waf_rule_target: "rows"}) do
         @form.conditions.each_with_index { |condition, index| condition_row(condition, index) }
       end
 
@@ -89,7 +92,9 @@ class Components::Waf::RuleFields < Components::Base
   def blank = WafCondition.new(field: "path", op: "starts_with", values: [])
 
   def condition_row(condition, index)
-    div(class: "grid grid-cols-[1fr_1fr_40px] vmd:grid-cols-[130px_180px_minmax(0,1fr)_36px] gap-2", data: {waf_rule_target: "row"}) do
+    div(class: tokens("group/row grid gap-2", ROW_COLUMNS), data: {waf_rule_target: "row"}) do
+      handle
+
       render Components::UI::Select.new(
         name: "when[#{index}][field]", selected: condition.field, input_data: {waf_rule_target: "field"},
         options: WafCondition::FORM_FIELDS.map { |field| [field, WafCondition::FIELDS.fetch(field).label] }
@@ -100,6 +105,16 @@ class Components::Waf::RuleFields < Components::Base
       remove_button
       value_input(condition, index)
     end
+  end
+
+  # One row alone has no order.
+  def handle
+    button(
+      type: "button", "aria-label": "Move condition. Use the arrow keys, or drag it.", title: "Drag to reorder",
+      data: {sort_rows_handle: true, action: "keydown->sort-rows#key"},
+      class: "group-only/row:invisible inline-flex items-center justify-center h-9 text-voodu-muted-2 hover:text-voodu-text " \
+             "cursor-grab active:cursor-grabbing touch-none"
+    ) { render Icon::Bars2Outline.new(class: "w-4 h-4") }
   end
 
   # One select per field, each with its own first choice. Only the one of the
@@ -121,7 +136,7 @@ class Components::Waf::RuleFields < Components::Base
   def value_input(condition, index)
     picked = WafRuleForm.picked?(condition)
 
-    div(class: "col-span-3 vmd:col-span-1 vmd:row-start-1 vmd:col-start-3 min-w-0", data: {waf_rule_target: "slot"}) do
+    div(class: "col-start-2 col-span-3 vmd:col-span-1 vmd:row-start-1 vmd:col-start-4 min-w-0", data: {waf_rule_target: "slot"}) do
       input(
         type: "text", name: "when[#{index}][text]", value: (@form.text_of(condition) unless picked), hidden: picked, disabled: picked,
         autocomplete: "off", spellcheck: "false", autocapitalize: "off",
@@ -154,7 +169,7 @@ class Components::Waf::RuleFields < Components::Base
   def remove_button
     button(
       type: "button", "aria-label": "Remove condition", data: {action: "waf-rule#remove"},
-      class: "vmd:row-start-1 vmd:col-start-4 inline-flex items-center justify-center h-9 border border-voodu-border text-voodu-muted hover:text-voodu-red cursor-pointer"
+      class: "vmd:row-start-1 vmd:col-start-5 inline-flex items-center justify-center h-9 border border-voodu-border text-voodu-muted hover:text-voodu-red cursor-pointer"
     ) { render Icon::TrashOutline.new(class: "w-3.5 h-3.5") }
   end
 
