@@ -51,7 +51,7 @@ class WafRuleForm
     rule.payload = {
       "name" => params[:name].to_s.strip, "action" => params[:action_name].to_s, "when" => conditions_from(params[:when]),
       "limit" => limit_from(params), "expires_at" => expires_at_from(@ends, now), "trial_since" => rule.rule_trial_since,
-      "protection" => rule.protection, **scope_from(params[:scope].to_s)
+      "protection" => rule.protection, "servers" => server_ids_from(params[:servers]), "hosts" => names_from(params[:hosts])
     }
 
     self
@@ -60,7 +60,7 @@ class WafRuleForm
   # "Only through Cloudflare" asks for its hosts and nothing else. Another host
   # is another question, so it goes back to recording.
   def assign_hosts(hosts)
-    rule.payload = rule.payload.merge("hosts" => Array(hosts).map(&:to_s).compact_blank.uniq)
+    rule.payload = rule.payload.merge("hosts" => names_from(hosts))
 
     self
   end
@@ -77,7 +77,7 @@ class WafRuleForm
 
   def text_of(condition)
     values = condition.values
-    values = values.map { |code| Country.known?(code) ? Country.name_of(code) : code } if condition.field == "country"
+    values = values.map { |code| Country.known?(code) ? Country.name_of(code) : code } if condition.field == "country" && condition.listed?
 
     values.join(", ")
   end
@@ -87,6 +87,8 @@ class WafRuleForm
     "country" => -> { Country.options },
     "method" => -> { WafCondition::METHODS.map { |verb| [verb, verb] } }
   }.freeze
+
+  def self.picked?(condition) = PICKED.key?(condition.field) && condition.listed?
 
   # [value, label] pairs with the ones in use on top, where they can be found
   # and taken out. One that is not on the list stays: it is in the rule.
@@ -101,23 +103,27 @@ class WafRuleForm
 
   # ── Where ──
 
-  # One choice: everything, one server, or one host.
-  def scope
-    return "host:#{rule.hosts.join(",")}" if rule.hosts.any?
+  # Servers and hosts narrow each other: both have to be right.
+  def server_choices
+    known = servers.map { |server| {value: server.id, label: server.name} }
+    gone = (rule.server_ids - servers.map(&:id)).map { |id| {value: id, label: "A server that was removed"} }
 
-    server = servers.find { |candidate| candidate.id == rule.server_ids.first }
-
-    server ? "server:#{server.key}" : "all"
+    known + gone
   end
 
-  def hosts = @hosts ||= [*TrafficHour.for_servers(servers).distinct.pluck(:host).without("other"), *rule.hosts].uniq.sort
+  # A rule of a server that was removed must not become one for all of them
+  # because nobody could see the choice.
+  def asks_servers? = server_choices.many? || rule.server_ids.any?
 
-  def scope_options
-    [
-      ["all", (servers.many? ? "All hosts on all servers" : "All hosts")],
-      *(servers.many? ? servers.map { |server| ["server:#{server.key}", "All hosts on #{server.name}"] } : []),
-      *hosts.map { |host| ["host:#{host}", host] }
-    ]
+  # Hosts by name, for who has to point at each one.
+  def hosts = @hosts ||= [*seen_hosts, *rule.hosts].uniq.reject { |name| WafHost.wildcard?(name) }.sort
+
+  # The ones in use on top, then the domains that cover several hosts.
+  def host_choices
+    wildcards = WafHost.wildcards(seen_hosts)
+    names = [*rule.hosts, *wildcards.keys, *hosts].uniq
+
+    names.map { |name| {value: name, label: name, hint: ("#{wildcards[name]} hosts" if wildcards[name])} }
   end
 
   # ── Until when ──
@@ -140,7 +146,7 @@ class WafRuleForm
       next unless row.respond_to?(:values_at)
 
       field, op, text = row.values_at(:field, :op, :text).map(&:to_s)
-      text = Array(row[:picks]).join(",") if PICKED.key?(field) && row[:picks]
+      text = Array(row[:picks]).join(",") if PICKED.key?(field) && row[:picks] && WafCondition.base_of(op) == "is"
       next if text.blank?
 
       WafCondition.parse(field: field, op: op, text: text).to_h
@@ -153,14 +159,17 @@ class WafRuleForm
     {"requests" => params[:limit_requests].to_i, "window_seconds" => params[:limit_window].to_i}
   end
 
-  def scope_from(scope)
-    kind, value = scope.split(":", 2)
+  def seen_hosts
+    @seen_hosts ||= TrafficHour.for_servers(servers).distinct.pluck(:host).without("other").select { |host| WafHost.valid?(host) }
+  end
 
-    case kind
-    when "host" then {"hosts" => value.to_s.split(",").compact_blank}
-    when "server" then {"servers" => servers.select { |server| server.key == value }.map(&:id)}
-    else {}
-    end
+  def names_from(values) = Array(values).grep(String).map(&:strip).compact_blank.uniq
+
+  # Only servers of this org, or the ones the rule already had.
+  def server_ids_from(values)
+    picked = names_from(values)
+
+    (servers.map(&:id) | rule.server_ids).select { |id| picked.include?(id.to_s) }
   end
 
   def expires_at_from(ends, now)

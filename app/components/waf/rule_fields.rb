@@ -33,7 +33,7 @@ class Components::Waf::RuleFields < Components::Base
       problems if @rule.errors.any?
       name
       conditions
-      hosts
+      where
       actions
       limit
       ends
@@ -79,34 +79,39 @@ class Components::Waf::RuleFields < Components::Base
         class: "inline-flex items-center min-h-10 vmd:min-h-0 vmd:mt-2.5 text-[12.5px] text-voodu-link hover:underline cursor-pointer"
       ) { "Add condition" }
 
-      p(class: "m-0 mt-1 text-[11.5px] text-voodu-muted") { "Pick several values, or separate them with a comma. Any of them is enough." }
+      p(class: "m-0 mt-1 text-[11.5px] leading-relaxed text-voodu-muted") do
+        "Pick several values, or separate them with a comma. Any of them is enough. *.example.com is example.com and every host " \
+          "under it. A regex is one pattern, and it ignores case."
+      end
     end
   end
 
   def blank = WafCondition.new(field: "path", op: "starts_with", values: [])
 
   def condition_row(condition, index)
-    div(class: "grid grid-cols-[1fr_1fr_40px] vmd:grid-cols-[150px_150px_minmax(0,1fr)_36px] gap-2", data: {waf_rule_target: "row"}) do
+    div(class: "grid grid-cols-[1fr_1fr_40px] vmd:grid-cols-[130px_180px_minmax(0,1fr)_36px] gap-2", data: {waf_rule_target: "row"}) do
       render Components::UI::Select.new(
         name: "when[#{index}][field]", selected: condition.field, input_data: {waf_rule_target: "field"},
         options: WafCondition::FORM_FIELDS.map { |field| [field, WafCondition::FIELDS.fetch(field).label] }
       )
 
-      div { WafCondition::FORM_FIELDS.group_by { |field| WafCondition::FIELDS.fetch(field).ops }.each { |ops, fields| comparison(condition, index, ops, fields) } }
+      div { WafCondition::FORM_FIELDS.each { |field| comparison(condition, index, field) } }
 
       remove_button
       value_input(condition, index)
     end
   end
 
-  # One select per set of comparisons. Only the one of the chosen field is
-  # enabled, so only that one is sent.
-  def comparison(condition, index, ops, fields)
-    active = fields.include?(condition.field)
+  # One select per field, each with its own first choice. Only the one of the
+  # chosen field is enabled, so only that one is sent.
+  def comparison(condition, index, name)
+    active = name == condition.field
+    field = WafCondition::FIELDS.fetch(name)
 
-    fieldset(class: "m-0 p-0 border-0 min-w-0", hidden: !active, disabled: !active, data: {fields: fields.join(" "), waf_rule_target: "comparison"}) do
+    fieldset(class: "m-0 p-0 border-0 min-w-0", hidden: !active, disabled: !active, data: {field: name, waf_rule_target: "comparison"}) do
       render Components::UI::Select.new(
-        name: "when[#{index}][op]", selected: (active ? condition.op : ops.first), options: ops.map { |op| [op, WafCondition::OPS.fetch(op)] }
+        name: "when[#{index}][op]", selected: (active ? condition.op : field.first_op), input_data: {waf_rule_target: "op"},
+        options: field.ops.map { |op| [op, WafCondition::OPS.fetch(op)] }
       )
     end
   end
@@ -114,18 +119,24 @@ class Components::Waf::RuleFields < Components::Base
   # A closed list is picked, anything else is typed. The text field is always
   # there; `waf-rule` puts the list of the chosen field over it.
   def value_input(condition, index)
-    picked = WafRuleForm::PICKED.key?(condition.field)
+    picked = WafRuleForm.picked?(condition)
 
     div(class: "col-span-3 vmd:col-span-1 vmd:row-start-1 vmd:col-start-3 min-w-0", data: {waf_rule_target: "slot"}) do
       input(
         type: "text", name: "when[#{index}][text]", value: (@form.text_of(condition) unless picked), hidden: picked, disabled: picked,
         autocomplete: "off", spellcheck: "false", autocapitalize: "off",
-        "aria-label": "Value", placeholder: WafCondition::FIELDS.fetch(condition.field).hint,
+        "aria-label": "Value", placeholder: hint_of(condition),
         class: tokens(input_classes, "h-10 vmd:h-9 text-[13px]"), data: {waf_rule_target: "value"}
       )
 
       picker(condition.field, index, condition.values) if picked
     end
+  end
+
+  def hint_of(condition)
+    field = WafCondition::FIELDS.fetch(condition.field)
+
+    (WafCondition.base_of(condition.op) == "matches") ? field.pattern : field.hint
   end
 
   def picker(field, index, values = [])
@@ -149,7 +160,7 @@ class Components::Waf::RuleFields < Components::Base
 
   # What `waf-rule` needs when somebody changes the field of a condition.
   def field_data
-    hints = WafCondition::FORM_FIELDS.index_with { |field| WafCondition::FIELDS.fetch(field).hint }
+    hints = WafCondition::FORM_FIELDS.index_with { |field| WafCondition::FIELDS.fetch(field).to_h.slice(:hint, :pattern) }
 
     span(hidden: true, data: {waf_rule_target: "hints", hints: hints.to_json})
 
@@ -160,10 +171,25 @@ class Components::Waf::RuleFields < Components::Base
 
   # ── The rest ──
 
-  def hosts
+  def where
     div(class: "flex flex-col gap-1.5") do
-      span(class: LABEL) { "Hosts" }
-      render Components::UI::Select.new(name: "scope", options: @form.scope_options, selected: @form.scope)
+      div(class: tokens("grid grid-cols-1 gap-3", ("vmd:grid-cols-2" if @form.asks_servers?))) do
+        choice("Servers", "servers[]", @form.server_choices, @rule.server_ids, "All servers") if @form.asks_servers?
+        choice("Hosts", "hosts[]", @form.host_choices, @rule.hosts, "All hosts")
+      end
+
+      span(class: "text-[11.5px] leading-relaxed text-voodu-muted") { "A host that is not on the list goes in a Host condition." }
+    end
+  end
+
+  def choice(label, name, options, selected, empty)
+    div(class: "flex flex-col gap-1.5 min-w-0") do
+      span(class: LABEL) { label }
+
+      render Components::UI::Multiselect.new(
+        name: name, options: options, selected: selected, empty_label: empty, group_label: label, filterable: true, list_names: true,
+        trigger_class: tokens(input_classes, "h-10 vmd:h-9 text-[13px]")
+      )
     end
   end
 

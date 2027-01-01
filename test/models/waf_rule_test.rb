@@ -37,6 +37,13 @@ class WafRuleTest < ActiveSupport::TestCase
     assert_equal [:limit], errors_of(action: "slow_down", limit: limit.merge("window_seconds" => 7))
   end
 
+  test "hosts are names or wildcards, and Cloudflare is proved one by one" do
+    assert_empty errors_of(hosts: ["a.test", "*.b.test"])
+    assert_equal [:hosts], errors_of(hosts: ["api.*.test"])
+    assert_equal [:hosts], errors_of(protection: "only_cloudflare", hosts: ["*.b.test"])
+    assert_equal [1, 2], [waf_rule(@org, hosts: ["a.test"]), waf_rule(@org, hosts: ["*.a.test"])].map(&:schema)
+  end
+
   test "on trial it records, and doing it for real is one step" do
     rule = waf_rule(@org, trial: true)
     assert_equal ["record", "block"], [rule.effective_action, rule.action]

@@ -277,6 +277,13 @@ GEM
       prism (>= 1.6.0)
       rbs (>= 4.0.0)
       tsort
+    re2 (2.31.0-aarch64-linux-gnu)
+    re2 (2.31.0-aarch64-linux-musl)
+    re2 (2.31.0-arm-linux-gnu)
+    re2 (2.31.0-arm-linux-musl)
+    re2 (2.31.0-arm64-darwin)
+    re2 (2.31.0-x86_64-linux-gnu)
+    re2 (2.31.0-x86_64-linux-musl)
     refract (1.1.0)
       prism
       zeitwerk
@@ -404,6 +411,7 @@ DEPENDENCIES
   propshaft
   puma (>= 5.0)
   rails (~> 8.1.3)
+  re2 (~> 2.31)
   solid_cable
   solid_cache
   solid_queue

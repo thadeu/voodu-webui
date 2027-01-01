@@ -19,7 +19,7 @@ class WafRuleFormTest < ActiveSupport::TestCase
 
   def fields(**changes)
     ActionController::Parameters.new({
-      name: " Admin ", action_name: "block", scope: "all", ends: "never",
+      name: " Admin ", action_name: "block", ends: "never",
       when: {"0" => {field: "path", op: "starts_with", text: "/admin"}, "7" => {field: "country", op: "is_not", text: "Brazil, pt"}}
     }.merge(changes)).permit!
   end
@@ -40,8 +40,9 @@ class WafRuleFormTest < ActiveSupport::TestCase
   end
 
   test "where, until when and how much" do
-    assert_equal ["a.test"], payload_of(scope: "host:a.test")["hosts"]
-    assert_equal [servers(:beta).id], payload_of(scope: "server:#{servers(:beta).key}")["servers"]
+    assert_equal ["a.test", "*.b.test"], payload_of(hosts: ["a.test", "*.b.test", "", "a.test"])["hosts"]
+    assert_equal [servers(:beta).id], payload_of(servers: [servers(:beta).id.to_s, "of somebody else"])["servers"]
+    assert_equal [nil, nil], payload_of.values_at("hosts", "servers")
     assert_equal ["2026-12-26T13:00:00Z", "2026-12-27T12:00:00Z", "2027-01-02T12:00:00Z", nil],
       %w[1h 24h 7d never].map { |ends| payload_of(ends: ends)["expires_at"] }
     assert_equal({"requests" => 60, "window_seconds" => 600},
@@ -77,7 +78,20 @@ class WafRuleFormTest < ActiveSupport::TestCase
   test "a form shows what was saved" do
     rule = waf_rule(@org, servers: [servers(:beta).id], when: [{"field" => "country", "op" => "is", "values" => %w[BR US]}])
 
-    assert_equal ["server:#{servers(:beta).key}", "Brazil, United States"], [form(rule).scope, form(rule).text_of(rule.conditions.first)]
+    assert_equal "Brazil, United States", form(rule).text_of(rule.conditions.first)
+  end
+
+  test "a rule of a server that was removed does not become one for all" do
+    rule = waf_rule(@org, servers: ["gone"])
+
+    assert_includes form(rule).server_choices, {value: "gone", label: "A server that was removed"}
+    assert_equal ["gone"], form(rule).assign(fields(servers: ["gone"])).rule.server_ids
+  end
+
+  test "a text comparison of a country ignores what was picked before" do
+    rows = {"0" => {field: "country", op: "contains", text: "united", picks: %w[BR]}}
+
+    assert_equal ["united"], payload_of(when: rows)["when"][0]["values"]
   end
 
   test "the filters of Analytics become a rule" do

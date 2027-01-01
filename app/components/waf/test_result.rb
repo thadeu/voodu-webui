@@ -20,7 +20,7 @@ class Components::Waf::TestResult < Components::Base
     return @problem if defined?(@problem)
 
     @rule.valid?
-    @problem = [*@rule.errors[:when], *@rule.errors[:limit], *@rule.errors[:action]].first
+    @problem = [*@rule.errors[:when], *@rule.errors[:limit], *@rule.errors[:action], *@rule.errors[:hosts].map { |message| "hosts #{message}" }].first
     @problem = "Add a value, and the requests it matches show here." if @rule.conditions.empty? && @rule.action != "slow_down"
     @problem ||= "This one cannot be tested on past requests. Let it record for 24 hours." unless @test.possible?
     @problem

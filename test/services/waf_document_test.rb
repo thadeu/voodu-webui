@@ -52,6 +52,24 @@ class WafDocumentTest < ActiveSupport::TestCase
       rules_of(servers(:alpha)).map { |rule| rule.values_at("name", "action", "limit") }
   end
 
+  test "a server with an older plugin does not get what it cannot read" do
+    alpha = servers(:alpha)
+    waf_rule(@org, name: "old")
+    wild = waf_rule(@org, name: "wild", hosts: ["*.a.test"])
+    named = waf_rule(@org, name: "named", when: [{"field" => "host", "op" => "ends_with", "values" => [".a.test"]}])
+    waf_rule(@org, name: "country", when: [{"field" => "country", "op" => "contains", "values" => ["brazil"]}])
+
+    setting = TrafficSetting.for_update(alpha)
+    setting.answered!({"router" => {"waf_version" => 1}})
+    assert_equal %w[old country], names_of(alpha)
+    assert_equal [{"field" => "country", "op" => "is", "values" => ["BR"]}], rules_of(alpha).last["when"]
+    assert_equal [wild.id, named.id], WafSync.new(setting, now: NOW).inactive.keys
+
+    setting.answered!({"router" => {"waf_schema" => 2}})
+    assert_equal %w[old wild named country], names_of(alpha)
+    assert_empty WafSync.new(setting, now: NOW).inactive
+  end
+
   test "your own rules are heard before the ready-made ones" do
     WafProtection.turn_on!(@org, "attack_tools")
     waf_rule(@org, name: "My office", action: "allow")

@@ -5,7 +5,8 @@
 #   payload  name        what the person called it
 #            when        [{"field", "op", "values"}], all of them must be true
 #            servers     ids of the servers it is for, none means all
-#            hosts       names of the sites it is for, none means all
+#            hosts       names of the sites it is for, or wildcards (WafHost),
+#                        none means all
 #            action      allow | block | record | slow_down
 #            limit       {"requests", "window_seconds"}, for slow_down
 #            expires_at  ISO 8601, or nothing
@@ -87,6 +88,20 @@ class WafRule < ApplicationRecord
 
   def for_server?(server) = server_ids.empty? || server_ids.include?(server.id)
 
+  def for_host?(host) = hosts.empty? || hosts.any? { |name| WafHost.match?(name, host) }
+
+  # Whether a request to one of these hosts could match, with the conditions
+  # about the host counted too.
+  def concerns_hosts?(known)
+    about_host = conditions.select { |condition| condition.field == "host" }
+    return true if hosts.empty? && about_host.empty?
+
+    known.any? { |host| for_host?(host) && about_host.all? { |condition| condition.match?(host) } }
+  end
+
+  # The version of the rules that a server must read to run it.
+  def schema = [(hosts.any? { |name| WafHost.wildcard?(name) }) ? 2 : 1, *conditions.map(&:schema)].max
+
   # From recording to doing, in one step.
   def enforce! = update!(payload: payload.except("trial_since"))
 
@@ -109,10 +124,19 @@ class WafRule < ApplicationRecord
     errors.add(:name, "takes up to 80 characters") if name.length > 80
     errors.add(:action, "is not one of the options") unless ACTIONS.include?(action)
 
-    errors.add(:hosts, "are needed: pick the ones that are behind Cloudflare") if only_cloudflare? && hosts.empty?
-
+    hosts_make_sense
     conditions_make_sense
     limit_makes_sense if action == "slow_down"
+  end
+
+  def hosts_make_sense
+    wrong = hosts.find { |name| !WafHost.valid?(name) }
+
+    errors.add(:hosts, "have #{wrong.truncate(60).inspect}, which is not a host") if wrong
+    return unless only_cloudflare?
+
+    errors.add(:hosts, "are needed: pick the ones that are behind Cloudflare") if hosts.empty?
+    errors.add(:hosts, "are needed one by one, because each one is checked") if hosts.any? { |name| WafHost.wildcard?(name) }
   end
 
   # A rule with no condition matches every request: right for a limit, and an

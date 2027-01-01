@@ -7,7 +7,7 @@ import { Controller } from "@hotwired/stimulus"
 // Everything it does the server checks again, and a rule saves without it.
 export default class extends Controller {
   static targets = [
-    "rows", "row", "template", "field", "comparison", "value", "slot", "picker", "hints",
+    "rows", "row", "template", "field", "comparison", "op", "value", "slot", "picker", "hints",
     "action", "limit", "trial", "now", "plain", "test"
   ]
 
@@ -70,24 +70,30 @@ export default class extends Controller {
 
   fit(row) {
     const field = this.within(row, "field").value
-    const value = this.within(row, "value")
 
-    row.querySelectorAll("[data-waf-rule-target='comparison']").forEach((set) => {
-      const active = set.dataset.fields.split(" ").includes(field)
+    const comparisons = [...row.querySelectorAll("[data-waf-rule-target='comparison']")]
+
+    comparisons.forEach((set) => {
+      const active = set.dataset.field === field
 
       set.hidden = !active
       set.disabled = !active
     })
 
-    value.placeholder = this.hints[field]
-    this.pick(row, field)
+    const op = this.within(comparisons.find((set) => !set.disabled), "op").value
+    const { hint, pattern } = this.hints[field]
+
+    this.within(row, "value").placeholder = op.endsWith("matches") ? pattern : hint
+    this.pick(row, field, op)
   }
 
-  // The list of the chosen field in place of the text, when it has one.
-  pick(row, field) {
+  // The list of the chosen field in place of the text, when it has one. Only a
+  // whole value is picked: "contains" is about a piece of text.
+  pick(row, field, op) {
     const slot = this.within(row, "slot")
     const value = this.within(row, "value")
-    const source = this.pickerTargets.find((picker) => picker.dataset.field === field)
+    const listed = op === "is" || op === "is_not"
+    const source = listed ? this.pickerTargets.find((picker) => picker.dataset.field === field) : undefined
     const current = slot.querySelector("[data-picker]")
 
     value.hidden = Boolean(source)

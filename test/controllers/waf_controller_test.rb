@@ -29,7 +29,7 @@ class WafControllerTest < ActionDispatch::IntegrationTest
 
   def rule_fields(**changes)
     {
-      name: "Admin", action_name: "block", scope: "all", ends: "never", save: "trial",
+      name: "Admin", action_name: "block", ends: "never", save: "trial",
       when: {"0" => {field: "path", op: "starts_with", text: "/admin"}}
     }.merge(changes)
   end
@@ -83,6 +83,26 @@ class WafControllerTest < ActionDispatch::IntegrationTest
 
     assert_select "turbo-frame#waf-test", text: /1of 2 requests match/
     assert_equal 0, WafRule.count
+  end
+
+  test "one rule for a domain, everywhere the host can be written" do
+    hosts = %w[eime.test api.eime.test api.sandbox.eime.test other.test]
+    record_traffic(@alpha, *hosts.map { |host| traffic_line(host, at: 1.hour.ago, host: host, country: "NL") })
+    abroad = {field: "country", op: "is_not", picks: %w[BR]}
+
+    [
+      {hosts: ["*.eime.test"], when: {"0" => abroad}},
+      {when: {"0" => abroad, "1" => {field: "host", op: "is", text: "*.eime.test"}}}
+    ].each do |fields|
+      post test_waf_rules_path(server_key: @key), params: rule_fields(**fields)
+
+      assert_select "turbo-frame#waf-test", text: /3of 4 requests match/
+    end
+
+    get new_waf_rule_path(server_key: @key)
+    assert_select "input[type=checkbox][name='hosts[]']" do |boxes|
+      assert_equal ["*.eime.test", *hosts.sort], boxes.map { |box| box["value"] }
+    end
   end
 
   test "a half-typed rule tests as a hint" do

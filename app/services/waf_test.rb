@@ -31,8 +31,7 @@ class WafTest
     @now = now
   end
 
-  # `proxy` is a fact of the connection that no server records.
-  def possible? = @rule.conditions.none? { |condition| condition.field == "proxy" }
+  def possible? = @rule.conditions.all?(&:testable?)
 
   def total = @total ||= all.count
 
@@ -101,12 +100,13 @@ class WafTest
   def places
     rows = TrafficRequest.for_servers(@servers.select { |server| @rule.for_server?(server) }).between(@now - WINDOW, @now + 1)
 
-    @rule.hosts.any? ? rows.where(host: @rule.hosts) : rows
+    @rule.hosts.any? ? rows.where(host: rows.distinct.pluck(:host).select { |host| @rule.for_host?(host) }) : rows
   end
 
   def narrow(rows, condition)
+    return rows.none unless condition.testable?
+
     column = WafCondition::FIELDS.fetch(condition.field).column
-    return rows.none if column.nil?
 
     rows.where(column => rows.distinct.pluck(column).select { |value| condition.match?(value) })
   end

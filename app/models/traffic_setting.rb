@@ -167,6 +167,9 @@ class TrafficSetting < ApplicationRecord
 
   # ── The WAF of this server (see WafSync) ──
 
+  # The newest rules its Caddy plugin reads. The first plugins do not say.
+  def waf_schema = report.dig("router", "waf_schema") || 1
+
   def waf_note!(note) = write_status("waf" => note)
 
   def waf_applied!(answer, note)

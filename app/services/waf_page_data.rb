@@ -76,12 +76,12 @@ class WafPageData
   end
 
   def where(rule)
-    return rule.hosts.to_sentence if rule.hosts.any?
-    return "All hosts" if rule.server_ids.empty?
+    hosts = rule.hosts.any? ? rule.hosts.to_sentence : "All hosts"
+    return hosts if rule.server_ids.empty?
 
     names = servers.select { |server| rule.for_server?(server) }.map(&:name)
 
-    names.empty? ? "A server that was removed" : "All hosts on #{names.to_sentence}"
+    names.empty? ? "A server that was removed" : "#{hosts} on #{names.to_sentence}"
   end
 
   def summary(rule)
@@ -127,7 +127,7 @@ class WafPageData
   # No server records requests: rules work and nobody counts what they do.
   def counting? = servers.any? { |server| TrafficSetting.of(server).options["enabled"] }
 
-  def number(count) = number_to_delimited(count.to_i)
+  def number(count) = count ? number_to_delimited(count.to_i) : "–"
 
   # ── The servers ──
 
@@ -141,9 +141,7 @@ class WafPageData
   def visible = @visible ||= org.waf_rules.select { |rule| manage? || concerns?(rule) }
 
   def concerns?(rule)
-    return false if servers.none? { |server| rule.for_server?(server) }
-
-    rule.hosts.empty? || rule.hosts.intersect?(known_hosts)
+    servers.any? { |server| rule.for_server?(server) } && rule.concerns_hosts?(known_hosts)
   end
 
   def known_hosts = @known_hosts ||= TrafficHour.for_servers(servers).distinct.pluck(:host)
@@ -157,7 +155,11 @@ class WafPageData
   end
 
   # The server cannot count for a limit that is not running, so this side does.
-  def trial_limit(rule) = WafTest.new(rule, servers, now: now).matched
+  def trial_limit(rule)
+    test = WafTest.new(rule, servers, now: now)
+
+    test.matched if test.possible?
+  end
 
   def recent = TrafficRequest.for_servers(servers).between(now - WINDOW, now + 1)
 

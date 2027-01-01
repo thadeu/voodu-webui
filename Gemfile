@@ -33,6 +33,11 @@ gem "phlex-icons", "~> 2.56"
 gem "faraday", "~> 2.12"
 gem "csv", "~> 3.3", require: false
 
+# re2 — the regex of a WAF rule. Caddy is Go, and Go reads the RE2 syntax: with
+# the same engine here, a pattern that this console accepts is one the server
+# accepts, and the test on the last 24 hours gives the same answer.
+gem "re2", "~> 2.31"
+
 # clowk — optional operator sign-in (hosted Clowk.in identity). Inert
 # unless CLOWK_AUTH_ENABLED=1 plus both keys are present; see
 # config/initializers/clowk.rb. No user table: the gem verifies the JWT

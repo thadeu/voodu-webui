@@ -206,7 +206,13 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
   `TrafficSyncServerJob` sends it, and `WafSync` says where it is: never show a
   rule as running from what is saved here.
   - `WafCondition#match?` must agree with the Go plugin. The cases are shared
-    (`waf_cases.json`, a copy of the one in voodu-caddy): change both.
+    (`waf_cases.json`, a copy of the one in voodu-caddy): change both. A regex is
+    RE2 on both sides (gem `re2`), never Ruby's own.
+  - `*.a.test` (`WafHost`) is a.test and everything under it, in the hosts of a
+    rule and in a Host condition.
+  - A server refuses every rule when it cannot read one. So a new field or
+    comparison raises `WAFSchema` in voodu-caddy and `WafCondition#schema` here,
+    and `WafDocument#held` keeps the rule away from a server with an older plugin.
   - A rule that can hurt starts on trial (`trial_since`): it is sent as `record`.
     A limit on trial is not sent, `WafTest` counts it on the stored requests.
   - "Only through Cloudflare" never blocks without `WafCloudflareProof`: on a host

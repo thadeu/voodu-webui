@@ -5,13 +5,22 @@
 #
 # Your own rules come before the ready-made ones, so an "allow" of yours is
 # always heard first.
+#
+# ## Servers with an older Caddy plugin
+#
+# One rule that the plugin cannot read makes it refuse them all, and then no
+# change would reach that server. So a rule that is too new for it stays here
+# (`held`), and goes by itself after the plugin is updated.
 class WafDocument
   MODES = %w[off record block].freeze
 
+  UPDATE = "vd plugins:install thadeu/voodu-caddy"
+
   def self.mode_of(org) = org.waf["mode"].presence_in(MODES) || "off"
 
-  def initialize(server, now: Time.current)
+  def initialize(server, setting: TrafficSetting.of(server), now: Time.current)
     @server = server
+    @setting = setting
     @org = server.org
     @now = now
   end
@@ -22,6 +31,13 @@ class WafDocument
 
   def to_h
     {"mode" => self.class.mode_of(@org), "protected_hosts" => protected_hosts, "rules" => rules.map { |rule| wire(rule) }}
+  end
+
+  # {"rule id" => why this server does not get it}
+  def held
+    too_new = due.reject { |rule| readable?(rule) }
+
+    too_new.to_h { |rule| [rule.id, "the Caddy plugin of #{@server.name} is too old for it, so it does not run there. Update it with #{UPDATE}"] }
   end
 
   # The same document always has the same digest, so a sync knows when there is
@@ -38,11 +54,17 @@ class WafDocument
 
   private
 
-  def rules
-    ready, own = @org.waf_rules.partition(&:protection)
+  def rules = due.select { |rule| readable?(rule) }
 
-    (own + ready).select { |rule| runs?(rule) }
+  def due
+    @due ||= begin
+      ready, own = @org.waf_rules.partition(&:protection)
+
+      (own + ready).select { |rule| runs?(rule) }
+    end
   end
+
+  def readable?(rule) = rule.schema <= @setting.waf_schema
 
   # A limit has no way to only count on the server, so on trial it stays here
   # and WafTest works out who would have passed it.
@@ -52,7 +74,7 @@ class WafDocument
 
   def wire(rule)
     {
-      "id" => rule.id, "name" => rule.name, "when" => rule.conditions.map(&:to_h), "hosts" => rule.hosts,
+      "id" => rule.id, "name" => rule.name, "when" => rule.conditions.map(&:wire), "hosts" => rule.hosts,
       "action" => rule.effective_action, "expires_at" => rule.expires_at&.utc&.iso8601,
       "limit" => (rule.limit if rule.effective_action == "slow_down")
     }.compact

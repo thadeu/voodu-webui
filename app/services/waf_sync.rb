@@ -43,10 +43,13 @@ class WafSync
 
   def error = note["error"]
 
-  # Rules that the server has and does not run, with the reason:
+  # Rules that the server does not run, with the reason:
   # {"rule id" => "no country database on this server"}.
   def inactive
-    Array(@setting.report.dig("router", "inactive_rules")).to_h { |entry| entry.values_at("id", "reason") }
+    reported = Array(@setting.report.dig("router", "inactive_rules")).to_h { |entry| entry.values_at("id", "reason") }
+
+    # A server that never answered is not known to be old.
+    @setting.report["router"] ? reported.merge(document.held) : reported
   end
 
   # The router dropped every rule because its own config stopped loading.
@@ -69,7 +72,7 @@ class WafSync
 
   private
 
-  def document = @document ||= WafDocument.new(@server, now: @now)
+  def document = @document ||= WafDocument.new(@server, setting: @setting, now: @now)
 
   def digest = @digest ||= document.digest
 

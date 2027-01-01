@@ -77,9 +77,11 @@ class WafPageDataTest < ActiveSupport::TestCase
     waf_rule(@org, name: "my host", hosts: ["mine.test"])
     waf_rule(@org, name: "their host", hosts: ["theirs.test"])
     waf_rule(@org, name: "their server", servers: [@beta.id])
+    waf_rule(@org, name: "my domain", hosts: ["*.mine.test"])
+    waf_rule(@org, name: "their condition", when: [{"field" => "host", "op" => "starts_with", "values" => ["theirs"]}])
 
-    assert_equal ["all", "my host"], data(servers: [@alpha], manage: false).rules.map(&:name)
-    assert_equal 4, data(servers: [@alpha]).rules.size
+    assert_equal ["all", "my host", "my domain"], data(servers: [@alpha], manage: false).rules.map(&:name)
+    assert_equal 6, data(servers: [@alpha]).rules.size
   end
 
   test "what a rule needs somebody to know" do
