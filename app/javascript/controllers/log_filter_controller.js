@@ -6,7 +6,7 @@ import { enclosed, looksTyped, writeTerm, writeTyped } from "../lib/log_terms"
 // keyboard goes on typing in the new one.
 let refocus = false
 
-// The filter bar of the WAF Logs: pick a field, a condition and a value, and it
+// The filter bar of a table: pick a field, a condition and a value, and it
 // becomes a tag. The tags are the state; the search is what they say, joined.
 export default class extends Controller {
   static targets = ["query", "bar", "tag", "draft", "input", "menu", "title", "options", "option"]
@@ -73,7 +73,11 @@ export default class extends Controller {
     const named = this.inputTarget.value.match(/^([-!]?)(\w+):$/)
     const field = !this.draft.field && named && this.fieldsValue.find(({ name }) => name === named[2].toLowerCase())
 
-    if (field) return this.step({ field: field.name, condition: named[1] ? "is_not" : "is" })
+    if (field) {
+      const wanted = named[1] ? ["is_not", "not_contains"] : ["is", "contains"]
+
+      return this.step({ field: field.name, condition: wanted.find((name) => field.conditions.includes(name)) })
+    }
 
     this.offer()
   }

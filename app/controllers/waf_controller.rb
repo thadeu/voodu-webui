@@ -12,17 +12,27 @@ class WafController < ApplicationController
 
   authorize :manage_waf, only: [:update, :retry_sync, :turn_on, :protection]
 
-  def index = render(Views::Waf::Index.new(**dashboard_context, data: waf_data))
+  def index = render(Views::Waf::Index.new(**dashboard_context, data: waf_data, table: rules_state))
 
   def block
     name = params[:block]
-    return redirect_to(waf_path) if request.headers["Turbo-Frame"].blank?
+    return redirect_to(waf_path(params: (name == "rules") ? rules_state : {})) if request.headers["Turbo-Frame"].blank?
 
-    render Views::Waf::Block.new(data: waf_data, name: name), layout: false
+    options = (name == "rules") ? {list: WafRuleList.new(waf_data, params), tab: Components::Waf::RulesCard.tab_of(params)} : {}
+
+    render Views::Waf::Block.new(data: waf_data, name: name, **options), layout: false
   rescue ActiveRecord::ActiveRecordError => e
     Rails.logger.error("[waf] block #{name} failed: #{e.class}: #{e.message}")
 
     render Views::Waf::Block.new(data: waf_data, name: name, failed: true), layout: false
+  end
+
+  # The menu of the filter: what a field can be among the rules the rest of the
+  # filter still finds.
+  def rule_values
+    options = WafRuleList.new(waf_data, params).suggestions(params[:field].to_s, params[:log_value].to_s)
+
+    render json: options.map { |value, label, count| {value: value, label: label, count: count} }
   end
 
   def sync_status = render(Views::Waf::Status.new(data: waf_data), layout: false)
@@ -62,7 +72,7 @@ class WafController < ApplicationController
     end
 
     apply_waf
-    back_to_waf block: "protections"
+    back_to_waf tab: "protections", frame: true
   end
 
   private

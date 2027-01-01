@@ -195,6 +195,8 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
 - **An IP is personal data.** Only `read_traffic_ips` (admin, owner) sees one,
   and `TrafficPageData` is where that is enforced. `TrafficSweepJob` deletes it
   24h after the request, from the row and from the file (`secure_delete`).
+- The use of this console itself stays out (`TrafficConsoleVisit`, option
+  `ignore_console`): its pages poll, and would bury the visitors of the sites.
 - The screen never calls a server: `TrafficSyncServerJob` asks each one every
   minute and saves the answer in `TrafficSetting#status`.
 - Configurations (`/traffic/settings`, `manage_traffic`) writes only what was
@@ -219,6 +221,12 @@ Who asked for what on each host, org-wide, at `/traffic`. The poller lane
     that is not behind Cloudflare it would refuse everybody.
   - `waf_seen` is the list of rules that only recorded (",id,id"); `waf`/`waf_rule`
     is the one that decided.
+  - `Components::Waf::RulesCard` is one frame with two tabs, the own rules and the
+    ready-made ones. `WafRuleList` is the table of the first: filter, order and
+    pages, in memory. The arrows that move a rule show only in the real order
+    with no filter.
+- **Tables with a filter bar** (the WAF Logs, the rules) share `TableState`,
+  `Components::Traffic::TableToolbar`, `SortHeading` and `LogFilter`.
 - **WAF Logs** (`TrafficLogs`, `Components::Traffic::WafLogs`): every request with
   what the firewall did. Search, order and pages run in the database over the whole
   range, and the numbers above the table follow the range, the filters and the search.

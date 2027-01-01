@@ -9,6 +9,8 @@
 # The state of the table lives in the URL beside the filters, under names of its
 # own, and `query` is what has to travel with a link to keep it.
 class TrafficLogs
+  include TableState
+
   Entry = Data.define(:at, :country, :ip, :http_method, :host, :path, :status, :ms, :result, :rule)
 
   # column => [SQL, the direction of the first click]. Nothing from the URL ever
@@ -26,10 +28,6 @@ class TrafficLogs
   }.freeze
 
   DEFAULT_SORT = "-time"
-  ROWS = [10, 25, 50, 100].freeze
-  MAX_SEARCH = 500
-
-  PARAMS = %i[log_query sort rows page].freeze
 
   # waf — the WafPageData that names the rules this person may read.
   def initialize(warehouse, params, servers:, waf: nil, show_ips: false, result: nil)
@@ -43,46 +41,28 @@ class TrafficLogs
 
   # ── What was asked ──
 
-  def search = @search ||= @params[:log_query].is_a?(String) ? @params[:log_query].strip.first(MAX_SEARCH) : ""
-
   def error = compiled.error
 
   def fields = parser(search).fields
 
-  def sort = @sort ||= sortable?(@params[:sort].to_s.delete_prefix("-")) ? @params[:sort].to_s : DEFAULT_SORT
+  def filter_fields = TrafficQueryTerms::FIELDS.select { |name, _| name.in?(fields) }
 
-  def sorted_by = sort.delete_prefix("-")
+  # A value as a tag shows it.
+  def value_label(field, value)
+    return "Unknown" if value.casecmp?(TrafficQuery::UNKNOWN)
 
-  def descending? = sort.start_with?("-")
-
-  # The same column again turns it around.
-  def next_sort(column)
-    turned = descending? ? column : "-#{column}"
-
-    (sorted_by == column) ? turned : "#{"-" if SORTS.fetch(column).last == :desc}#{column}"
-  end
-
-  def rows_per_page = ROWS.find { |rows| rows.to_s == @params[:rows].to_s } || ROWS.first
-
-  def page = @params[:page].to_i.clamp(1, total_pages)
-
-  # Only what is not the default. The page is left out unless it is given: a new
-  # search or order starts at the first one.
-  def query(**changes)
-    state = {log_query: search, sort: sort, rows: rows_per_page, **changes}
-    state.delete(:sort) if state[:sort] == DEFAULT_SORT
-    state.delete(:rows) if state[:rows] == ROWS.first
-
-    state.compact_blank
+    case field
+    when "country" then Country.known?(value.upcase) ? Country.name_of(value) : value
+    when "waf" then TrafficPageData::WAF[TrafficQuery::WAF_NAMES[value.downcase]]&.first || value
+    when "ms" then "#{value} ms"
+    else value
+    end
   end
 
   # The search as the tags people see: one per condition.
   def terms
     @terms ||= TrafficQueryTerms.new(search).map { |term| term.with(error: parser(term.text).compile.error) }
   end
-
-  # The search without one of them.
-  def without(term) = terms.reject { |other| other.equal?(term) }.map(&:text).join(" ")
 
   # ── What came back ──
 
@@ -91,8 +71,6 @@ class TrafficLogs
   def results = @results ||= @warehouse ? searched.without(:waf).waf_results : {}
 
   def total = @result ? results[@result].to_i : results.values.sum
-
-  def total_pages = [(total / rows_per_page.to_f).ceil, 1].max
 
   def entries
     return [] if total.zero?
@@ -144,7 +122,7 @@ class TrafficLogs
       .map { |value, count| value.nil? ? [TrafficQuery::UNKNOWN, "Unknown", count] : [value.to_s, value.to_s, count] }
   end
 
-  def sortable?(column) = SORTS.key?(column) && (column != "ip" || @show_ips)
+  def sortable?(column) = super && (column != "ip" || @show_ips)
 
   def searched = @searched ||= @warehouse.with(search: (compiled.conditions if search.present?))
 

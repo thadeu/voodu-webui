@@ -1,17 +1,20 @@
 import { Controller } from "@hotwired/stimulus"
 
-const TABLE = "traffic-waf_logs"
 const PAGE = "traffic"
 
-// What travels, and the value that is not worth writing (see TrafficLogs#query).
-const STATE = { log_query: "", sort: "-time", rows: "10" }
-
-// The WAF Logs table loads in a frame of its own, so its search and order never
-// reach the address of the page by themselves: a reload, or a click on another
-// range, would lose them. This copies them there, and gives them to every
-// request that draws the page again.
+// A table (the WAF Logs, the rules of the WAF) loads in a frame of its own, so
+// its search and order never reach the address of the page by themselves: a
+// reload, or a click on another range, would lose them. This copies them there,
+// and gives them to every request that draws the page again.
 export default class extends Controller {
   static targets = ["search"]
+
+  // state: what travels, and the value that is not worth writing (see
+  // TableState#query).
+  static values = {
+    frame: { type: String, default: "traffic-waf_logs" },
+    state: { type: Object, default: { log_query: "", sort: "-time", rows: "10" } },
+  }
 
   connect() {
     this.keep = this.keep.bind(this)
@@ -28,7 +31,7 @@ export default class extends Controller {
   }
 
   keep({ target }) {
-    if (target.id !== TABLE) return
+    if (target.id !== this.frameValue) return
 
     const page = new URL(location.href)
 
@@ -44,7 +47,7 @@ export default class extends Controller {
   }
 
   copy(from, to) {
-    Object.entries(STATE).forEach(([name, usual]) => {
+    Object.entries(this.stateValue).forEach(([name, usual]) => {
       const value = from.get(name) || usual
 
       value === usual ? to.delete(name) : to.set(name, value)

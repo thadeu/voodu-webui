@@ -2,17 +2,19 @@
 
 # One block of Traffic WAF, for the frame that asked for it.
 class Views::Waf::Block < Views::Base
-  CONTENT = {"stats" => "Stats", "protections" => "Protections", "rules" => "Rules", "latest" => "Latest"}.freeze
+  CONTENT = {"stats" => "Stats", "rules" => "RulesCard", "latest" => "Latest"}.freeze
 
-  def initialize(data:, name:, failed: false)
+  # options — what the block needs besides the data.
+  def initialize(data:, name:, failed: false, **options)
     @data = data
     @name = name
     @failed = failed
+    @options = options
   end
 
   def view_template
     turbo_frame_tag(Views::Waf::Index.frame_id(@name)) do
-      @failed ? failure : render(Components::Waf.const_get(CONTENT.fetch(@name)).new(data: @data))
+      @failed ? failure : render(Components::Waf.const_get(CONTENT.fetch(@name)).new(data: @data, **@options))
     end
   end
 

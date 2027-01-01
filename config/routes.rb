@@ -363,7 +363,8 @@ Rails.application.routes.draw do
     post "/traffic/waf/turn_on", to: "waf#turn_on", as: :turn_on_waf
     patch "/traffic/waf/protections/:key", to: "waf#protection", as: :waf_protection
     get "/traffic/waf/blocks/:block", to: "waf#block", as: :waf_block,
-      constraints: {block: /stats|protections|rules|latest/}
+      constraints: {block: /stats|rules|latest/}
+    get "/traffic/waf/rules/values", to: "waf#rule_values", as: :waf_rule_values
 
     resources :waf_rules, path: "traffic/waf/rules", only: [:new, :create, :edit, :update, :destroy] do
       member do

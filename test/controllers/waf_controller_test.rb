@@ -20,8 +20,10 @@ class WafControllerTest < ActionDispatch::IntegrationTest
 
   teardown { clear_traffic }
 
-  def block(name)
-    get waf_block_path(server_key: @key, block: name), headers: {"Turbo-Frame" => "waf-#{name}"}
+  def block(name, **params)
+    params, name = {tab: name}, "rules" if name == "protections"
+
+    get waf_block_path(server_key: @key, block: name, params: params), headers: {"Turbo-Frame" => "waf-#{name}"}
 
     assert_response :success
     Nokogiri::HTML5.fragment(response.body)
@@ -40,7 +42,7 @@ class WafControllerTest < ActionDispatch::IntegrationTest
     get waf_path(server_key: @key)
 
     assert_response :success
-    %w[stats protections rules latest].each { |name| assert_select "turbo-frame#waf-#{name}[loading=lazy]" }
+    %w[stats rules latest].each { |name| assert_select "turbo-frame#waf-#{name}[loading=lazy]" }
     assert_match "No rules yet", block("rules").text
     assert_match "No request matched a rule", block("latest").text
   end
@@ -137,7 +139,7 @@ class WafControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the sign-in guard is set up in the form of a rule, once" do
-    assert_equal ["Set up Sign-in guard", "Set up Only through Cloudflare"], block("protections").css("a").map { |link| link["aria-label"] }
+    assert_equal ["Set up Sign-in guard", "Set up Only through Cloudflare"], block("protections").css("a[aria-label]").map { |link| link["aria-label"] }
 
     get new_waf_rule_path(server_key: @key, params: {protection: "sign_in_guard"})
     assert_select "input[name=protection][value=sign_in_guard]"
@@ -165,6 +167,56 @@ class WafControllerTest < ActionDispatch::IntegrationTest
     patch enforce_waf_rule_path(server_key: @key, id: rule.id)
     assert_match "shop.test had no request", flash[:alert]
     assert_predicate rule.reload, :trial?
+  end
+
+  test "the rules and the protections are two tabs of one card, and the address says which" do
+    create
+
+    card = block("rules")
+    assert_equal ["Your rules", "Ready-made protections"], card.css("nav[aria-label=Rules] a").map(&:text)
+    assert_equal ["Your rules"], card.css("nav a[aria-current]").map(&:text)
+    assert_no_match "Scanner paths", card.text
+
+    card = block("protections")
+    assert_equal ["Ready-made protections"], card.css("nav a[aria-current]").map(&:text)
+    assert_match "Scanner paths", card.text
+
+    get waf_path(server_key: @key, params: {tab: "protections", log_query: "state:on"})
+    assert_select "turbo-frame#waf-rules" do |frames|
+      assert_equal({"tab" => "protections", "log_query" => "state:on"}, Rack::Utils.parse_query(URI(frames.first["src"]).query))
+    end
+  end
+
+  test "the rules are filtered, sorted and paged, and a switch comes back to the same place" do
+    12.times { |index| waf_rule(@org, name: format("Rule %02d", index + 1), action: index.even? ? "block" : "record") }
+    rows = ->(card) { card.css("tbody th").map { |cell| cell.text.delete_suffix("Edit") } }
+
+    assert_equal 10, rows.call(block("rules")).size
+    assert_equal ["Rule 11", "Rule 12"], rows.call(block("rules", page: "2"))
+    assert_equal "Rule 12", rows.call(block("rules", sort: "-name")).first
+
+    found = block("rules", log_query: "action:record name:*1*")
+    assert_equal ["Rule 10", "Rule 12"], rows.call(found)
+    assert_empty found.css("button[aria-label^=Move]"), "the neighbours on the screen are not the real ones"
+    assert_match "To move a rule", found.text
+
+    form = block("rules", page: "2").css("tbody form[action*=toggle]").first
+    patch form["action"], headers: {"Turbo-Frame" => "waf-rules"}
+    assert_redirected_to waf_block_path(server_key: @key, block: "rules", params: {page: 2})
+
+    wrong = block("rules", log_query: "colour:red")
+    assert_match "is not a filter of this list", wrong.text
+    assert_empty rows.call(wrong)
+  end
+
+  test "the filter says what a field can be" do
+    create
+
+    get waf_rule_values_path(server_key: @key, params: {field: "state", log_value: ""})
+    assert_equal [["on", 1], ["off", 0], ["trial", 1], ["ended", 0]], response.parsed_body.map { |choice| choice.values_at("value", "count") }
+
+    get waf_rule_values_path(server_key: @key, params: {field: "payload"})
+    assert_empty response.parsed_body
   end
 
   test "the order can be changed, and stops at the ends" do
@@ -274,7 +326,7 @@ class WafControllerTest < ActionDispatch::IntegrationTest
 
     list = block("rules")
     assert_match "Admin", list.text
-    assert_empty list.css("form, a[href*=edit]")
+    assert_empty list.css("form[method=post], a[href*=edit]")
 
     create
     patch waf_path(server_key: @key), params: {mode: "off"}

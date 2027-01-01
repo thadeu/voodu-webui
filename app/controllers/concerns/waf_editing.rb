@@ -25,11 +25,15 @@ module WafEditing
     )
   end
 
-  # A switch inside a block answers with that block alone, so nobody loses their
-  # place in the page.
-  def back_to_waf(block: nil, **flash)
-    return redirect_to(waf_block_path(block: block), status: :see_other) if block && request.headers["Turbo-Frame"].present?
+  # The tab, filter, order and page of the rules.
+  def rules_state = params.permit(:tab, *TableState::PARAMS).to_h.symbolize_keys
 
-    redirect_to waf_path, status: :see_other, **flash
+  # A switch inside the card of the rules answers with that card alone, so nobody
+  # loses their place in the page.
+  def back_to_waf(tab: nil, frame: false, **flash)
+    state = {**rules_state, tab: (tab if tab == "protections")}.compact
+    return redirect_to(waf_block_path(block: "rules", params: state), status: :see_other) if frame && request.headers["Turbo-Frame"].present?
+
+    redirect_to waf_path(params: state), status: :see_other, **flash
   end
 end

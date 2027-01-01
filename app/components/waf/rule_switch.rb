@@ -1,14 +1,13 @@
 # frozen_string_literal: true
 
-# Components::Waf::RuleSwitch — turns a rule on or off, and answers with its own
-# block only. Whoever may not change it reads the state instead.
+# Components::Waf::RuleSwitch — turns a rule on or off, and answers with the
+# card of the rules only. Whoever may not change it reads the state instead.
 class Components::Waf::RuleSwitch < Components::Base
-  def initialize(name:, href:, on:, manage:, block:)
+  def initialize(name:, href:, on:, manage:)
     @name = name
     @href = href
     @on = on
     @manage = manage
-    @block = block
   end
 
   def view_template
@@ -16,7 +15,7 @@ class Components::Waf::RuleSwitch < Components::Base
 
     form(
       method: "post", action: @href, class: "inline-flex",
-      data: {controller: "auto-submit", action: "change->auto-submit#submit", turbo_frame: Views::Waf::Index.frame_id(@block)}
+      data: {controller: "auto-submit", action: "change->auto-submit#submit", turbo_frame: Views::Waf::Index.frame_id("rules")}
     ) do
       input(type: "hidden", name: "_method", value: "patch")
       input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)

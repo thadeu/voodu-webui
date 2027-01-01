@@ -5,18 +5,19 @@ class Views::Waf::Index < Views::Base
   # name => [title, height of the placeholder]
   BLOCKS = {
     "stats" => [nil, "h-[236px] vmd:h-[118px]"],
-    "protections" => ["Ready-made protections", "h-[260px]"],
-    "rules" => ["Your rules", "h-[240px]"],
+    "rules" => ["Your rules", "h-[420px]"],
     "latest" => ["Latest matches", "h-[320px]"]
   }.freeze
 
   def self.frame_id(name) = "waf-#{name}"
 
-  def initialize(current_path:, data:, servers: [], current_server: nil)
+  # table — what the card of the rules shows, from the address of the page.
+  def initialize(current_path:, data:, table: {}, servers: [], current_server: nil)
     @current_path = current_path
     @servers = servers
     @current_server = current_server
     @data = data
+    @table = table
   end
 
   def view_template
@@ -52,11 +53,20 @@ class Views::Waf::Index < Views::Base
   end
 
   def blocks
-    div(class: "flex flex-col gap-4", data: {controller: "polling", polling_interval_value: 30_000}) do
+    div(class: "flex flex-col gap-4", data: blocks_data) do
       BLOCKS.each do |name, (title, height)|
-        render Components::Traffic::LazyFrame.new(id: self.class.frame_id(name), src: waf_block_path(block: name), title: title, height: height)
+        render Components::Traffic::LazyFrame.new(id: self.class.frame_id(name), src: source(name), title: title, height: height)
       end
     end
+  end
+
+  def source(name) = waf_block_path(block: name, params: (name == "rules") ? @table : {})
+
+  def blocks_data
+    {
+      controller: "polling traffic-table", polling_interval_value: 30_000, traffic_table_frame_value: self.class.frame_id("rules"),
+      traffic_table_state_value: {tab: "rules", log_query: "", sort: WafRuleList::DEFAULT_SORT, rows: TableState::ROWS.first.to_s}.to_json
+    }
   end
 
   def foot

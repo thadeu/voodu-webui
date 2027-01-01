@@ -37,31 +37,31 @@ class WafRulesController < ApplicationController
     @rule.destroy!
 
     apply_waf
-    back_to_waf notice: "#{@rule.name} was deleted."
+    back_to_waf tab: tab_of(@rule), notice: "#{@rule.name} was deleted."
   end
 
   def toggle
     @rule.update!(enabled: params[:enabled] == "1")
 
     apply_waf
-    back_to_waf block: block_of(@rule)
+    back_to_waf tab: tab_of(@rule), frame: true
   end
 
   def enforce
     reason = WafCloudflareProof.new(@rule).missing if @rule.only_cloudflare?
-    return back_to_waf(alert: reason) if reason
+    return back_to_waf(tab: tab_of(@rule), alert: reason) if reason
 
     @rule.enforce!
 
     apply_waf
-    back_to_waf notice: "#{@rule.name} is working for real now."
+    back_to_waf tab: tab_of(@rule), notice: "#{@rule.name} is working for real now."
   end
 
   def try_out
     @rule.try_out!
 
     apply_waf
-    back_to_waf notice: "#{@rule.name} only records now."
+    back_to_waf tab: tab_of(@rule), notice: "#{@rule.name} only records now."
   end
 
   # Swaps with the neighbour: the order decides which rule is heard first.
@@ -76,7 +76,7 @@ class WafRulesController < ApplicationController
       apply_waf
     end
 
-    back_to_waf block: "rules"
+    back_to_waf frame: true
   end
 
   # The rule as it is typed right now, on the requests of the last 24 hours.
@@ -93,7 +93,7 @@ class WafRulesController < ApplicationController
 
   def full? = current_org.waf_rules.count >= WafRule::MAX_PER_ORG
 
-  def block_of(rule) = rule.protection ? "protections" : "rules"
+  def tab_of(rule) = rule.protection ? "protections" : "rules"
 
   # A protection that has no rule yet. A second one would double the count.
   def protection
@@ -117,7 +117,7 @@ class WafRulesController < ApplicationController
     return render_form(form, status: :unprocessable_entity) unless form.save(trial: hosts_only || params[:save] != "now")
 
     apply_waf
-    back_to_waf notice: form.rule.trial? ? "#{form.rule.name} is recording. Decide in 24 hours." : "#{form.rule.name} was saved."
+    back_to_waf tab: tab_of(form.rule), notice: form.rule.trial? ? "#{form.rule.name} is recording. Decide in 24 hours." : "#{form.rule.name} was saved."
   end
 
   def render_form(form, status: :ok)

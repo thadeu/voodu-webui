@@ -2,21 +2,18 @@
 
 # Components::Waf::Protections — the ready-made rules, one switch each.
 class Components::Waf::Protections < Components::Base
-  def initialize(data:)
+  # state — the filter of the other tab, so a switch here does not lose it.
+  def initialize(data:, state: {})
     @data = data
+    @state = state
   end
 
   def view_template
-    card = Components::UI::SectionCard.new(title: "Ready-made protections")
-      .with_action { span(class: "text-[12px] text-voodu-muted") { "Matches, 24h" } }
-
-    render card do
-      p(class: "m-0 px-3.5 py-2.5 text-[12.5px] text-voodu-muted border-b border-voodu-border") do
-        "Turn on what you need. Each one starts by only recording for 24 hours, then you decide."
-      end
-
-      @data.protections.each { |definition, rule| row(definition, rule) }
+    p(class: "m-0 px-3.5 py-2.5 text-[12.5px] text-voodu-muted border-b border-voodu-border") do
+      "Turn on what you need. Each one starts by only recording for 24 hours, then you decide."
     end
+
+    @data.protections.each { |definition, rule| row(definition, rule) }
   end
 
   private
@@ -60,7 +57,7 @@ class Components::Waf::Protections < Components::Base
     return set_up(definition) if definition.setup && rule.nil? && @data.manage?
 
     render Components::Waf::RuleSwitch.new(
-      name: definition.name, href: waf_protection_path(key: definition.key), on: on, manage: @data.manage?, block: "protections"
+      name: definition.name, href: waf_protection_path(key: definition.key, params: @state), on: on, manage: @data.manage?
     )
   end
 

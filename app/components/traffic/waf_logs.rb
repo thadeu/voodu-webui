@@ -57,32 +57,12 @@ class Components::Traffic::WafLogs < Components::Base
 
   # ── Search ──
 
-  # The bar of tags is a form of its own: the menus beside it have text boxes
-  # too, and with two of them in one form a browser ignores Enter.
   def search_form
-    div(class: "flex flex-col vmd:flex-row vmd:items-start gap-2") do
-      render Components::Traffic::LogFilter.new(data: @data, address: method(:address), frame: frame)
-
-      form(
-        method: "get", action: traffic_block_path(block: BLOCK),
-        data: {controller: "auto-submit", action: "change->auto-submit#submit", turbo_frame: frame}, class: "flex gap-2"
-      ) do
-        {**@data.query, log_query: @logs.search.presence}.compact.each { |name, value| input(type: "hidden", name: name, value: value) }
-
-        render Components::UI::Select.new(name: "sort", options: sorts, selected: @logs.sort, class: "flex-1 vmd:hidden")
-        render Components::UI::Select.new(
-          name: "rows", options: TrafficLogs::ROWS.map { |rows| [rows, "#{rows} rows"] }, selected: @logs.rows_per_page,
-          class: "w-[110px] shrink-0"
-        )
-      end
-    end
-  end
-
-  # An order picked on a wide screen is not lost by a search on a phone.
-  def sorts
-    return PHONE_SORTS if PHONE_SORTS.any? { |value, _| value == @logs.sort }
-
-    [*PHONE_SORTS, [@logs.sort, "By #{@logs.sorted_by}"]]
+    render Components::Traffic::TableToolbar.new(
+      table: @logs, action: traffic_block_path(block: BLOCK), address: method(:address), frame: frame, base: @data.query, sorts: PHONE_SORTS,
+      values: traffic_log_values_path(params: @data.query), placeholder: "Filter by status, path, country…", label: "Filter the logs",
+      examples: ["status:>=400", "-path:/api*"]
+    )
   end
 
   # ── Table ──
@@ -113,28 +93,9 @@ class Components::Traffic::WafLogs < Components::Base
   end
 
   def heading(column, text, width = nil, right: false)
-    active = @logs.sorted_by == column
-    direction = @logs.descending? ? "descending" : "ascending"
-
-    th(scope: "col", "aria-sort": (direction if active), class: tokens("p-0 font-medium", width)) do
-      a(
-        href: address(sort: @logs.next_sort(column)), data: {turbo_frame: frame},
-        class: tokens(
-          "group flex items-center gap-1 px-3.5 py-2 no-underline hover:text-voodu-text",
-          ("flex-row-reverse" if right), active ? "text-voodu-text" : "text-voodu-muted"
-        )
-      ) do
-        span(class: "truncate") { text }
-        arrow(active)
-      end
-    end
-  end
-
-  # The place of the arrow is always taken, or a click would move the headings.
-  def arrow(active)
-    icon = (active && !@logs.descending?) ? Icon::ChevronUpOutline : Icon::ChevronDownOutline
-
-    render icon.new(class: tokens("w-3 h-3 shrink-0", active ? "text-voodu-accent-2" : "opacity-0 group-hover:opacity-60"), "aria-hidden": "true")
+    render Components::Traffic::SortHeading.new(
+      table: @logs, column: column, text: text, address: method(:address), frame: frame, width: width, right: right
+    )
   end
 
   def entry_row(entry)

@@ -24,7 +24,7 @@ class TrafficQueryTerms
 
   KINDS = {
     "text" => %w[is is_not contains not_contains starts], "number" => %w[is is_not gte lte], "named" => %w[is is_not],
-    "amount" => %w[gte lte is]
+    "phrase" => %w[contains not_contains], "amount" => %w[gte lte is]
   }.freeze
 
   # name => [label, kind, what it is]
@@ -47,8 +47,12 @@ class TrafficQueryTerms
 
   SIGNS = {">=" => "gte", "<=" => "lte", ">" => "gt", "<" => "lt"}.freeze
 
-  def initialize(search)
+  NEGATIVE = {"is" => "is_not", "contains" => "not_contains", "starts" => "not_starts"}.freeze
+
+  # fields — the ones of the table that is searched, as FIELDS.
+  def initialize(search, fields: FIELDS)
     @search = search
+    @fields = fields
   end
 
   def each(&block) = terms.each(&block)
@@ -105,14 +109,12 @@ class TrafficQueryTerms
     tokens = tokens.drop(1) if negated
     field = tokens.shift.value.downcase if tokens.first.kind == :field
     condition, values = meaning(field, tokens)
-    condition = negative(condition) if negated && condition
+    condition = NEGATIVE[condition] if negated && condition
 
-    return unknown(text) if condition.nil? || (field && !FIELDS.key?(field))
+    return unknown(text) if condition.nil? || (field && !@fields.key?(field))
 
     Term.new(text: text, field: field, condition: condition, values: values, error: nil)
   end
-
-  def negative(condition) = {"is" => "is_not", "contains" => "not_contains", "starts" => "not_starts"}[condition]
 
   # [condition, values], or nil.
   def meaning(field, tokens)
