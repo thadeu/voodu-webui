@@ -31,7 +31,9 @@ class Views::Deploys::Repositories < Views::Deploys::Shell
   # sidebar next to content is two unusable columns.
   def browser
     div(class: "flex flex-col vmd:flex-row gap-3 vmd:gap-4 items-stretch") do
-      render Components::Deploys::RepoList.new(repos: @data.repos, selected: @data.selected&.full_name)
+      render Components::Deploys::RepoList.new(
+        repos: @data.repos, selected: @data.selected&.full_name, unread: @data.unread_accounts
+      )
 
       div(class: "flex-1 min-w-0") do
         @data.selected ? panel : nothing_selected

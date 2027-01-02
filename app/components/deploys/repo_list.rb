@@ -18,15 +18,18 @@
 # by itself when one of its repositories is the one open, or when nothing
 # deploys here yet and it is the only thing there is to show.
 class Components::Deploys::RepoList < Components::Base
-  def initialize(repos:, selected: nil)
+  # unread: names of the connected accounts GitHub did not list this time
+  def initialize(repos:, selected: nil, unread: [])
     @repos = repos
     @selected = selected
+    @unread = unread
   end
 
   def view_template
     div(class: "vmd:w-64 shrink-0 flex flex-col border border-voodu-border bg-voodu-surface " \
                "vmd:max-h-[calc(100vh-220px)]") do
       list_head
+      unread_accounts if @unread.any?
 
       if @repos.empty?
         empty
@@ -56,6 +59,12 @@ class Components::Deploys::RepoList < Components::Base
       div(class: "flex-1")
 
       span(class: "font-voodu-mono text-[11px] text-voodu-muted") { listed.size.to_s }
+    end
+  end
+
+  def unread_accounts
+    div(class: "shrink-0 px-3 py-2 border-b border-voodu-border text-[11.5px] text-voodu-amber leading-relaxed") do
+      "GitHub did not list the repositories of #{@unread.to_sentence}. Reload to try again."
     end
   end
 

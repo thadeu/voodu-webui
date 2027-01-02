@@ -42,7 +42,7 @@ class DeploysData
   # `listed?` is the per-server decision: authorized on GitHub AND pointed at
   # this box. A repository the customer authorized but never pointed anywhere
   # is a card with no trigger, which is a state the screen names.
-  Repo = Struct.new(:full_name, :default_branch, :private, :listed, :trigger_id) do
+  Repo = Struct.new(:full_name, :default_branch, :private, :listed, :trigger_id, :integration) do
     def listed? = listed
 
     def private? = private
@@ -135,28 +135,47 @@ class DeploysData
 
   # ── connection ─────────────────────────────────────────────────────────
 
-  def integration
-    return @integration if defined?(@integration)
-
-    @integration = Integration::Record.active.find_by(org: org, provider: "github")
-    backfill_html_url!(@integration)
-    @integration
+  # integrations — every GitHub account this org connected. One org may deploy
+  # from several: a personal account and two organizations are three rows.
+  def integrations
+    @integrations ||= Integration::Record.for_org(org).to_a.each { |record| backfill_details!(record) }
   end
 
-  # backfill_html_url! — rows connected before html_url was captured point
-  # the head's GitHub links at the personal-account form of the settings
-  # URL, which is wrong for an organization's installation. One lookup, once,
-  # best-effort: a GitHub hiccup leaves the fallback in place for this render.
-  def backfill_html_url!(record)
-    return if record.nil? || record.html_url.present?
+  # backfill_details! — rows connected before html_url was captured point the
+  # head's GitHub links at the personal-account form of the settings URL, which
+  # is wrong for an organization's installation. A row whose lookup failed at
+  # connect time has no account name either, and the name is what tells two
+  # accounts apart. One lookup, best-effort: a GitHub hiccup leaves the
+  # fallback in place for this render.
+  def backfill_details!(record)
+    return if record.html_url.present? && record.account_login.present?
 
-    url = github.installation(record.installation_id)["html_url"]
-    record.update!(html_url: url) if url.present?
+    details = github.installation(record.installation_id)
+
+    record.html_url = details["html_url"].presence || record.html_url
+    record.account_login = details.dig("account", "login").presence || record.account_login
+    record.save! if record.changed?
   rescue Integration::Github::Client::Error, Integration::Github::AppJwt::MissingCredentials => e
-    Rails.logger.warn("[github] could not backfill html_url for installation #{record.installation_id}: #{e.class}")
+    Rails.logger.warn("[github] could not backfill installation #{record.installation_id}: #{e.class}")
   end
 
-  def connected? = integration.present?
+  def connected? = integrations.any?
+
+  # integration_for — the connected account that owns a repository.
+  #
+  # The listing answers first, because it is what GitHub said. The owner's name
+  # answers when the listing could not be read. With one account there is
+  # nothing to choose.
+  def integration_for(repo_name)
+    listed = repos.find { |repo| repo.full_name.casecmp?(repo_name.to_s) }
+
+    return listed.integration if listed
+    return integrations.first if integrations.one?
+
+    owner = repo_name.to_s.split("/").first.to_s
+
+    integrations.find { |record| record.account_login.to_s.casecmp?(owner) }
+  end
 
   def install_url = GithubSettings.current.install_url
 
@@ -171,21 +190,18 @@ class DeploysData
   # and it is not here" is the confusing state, and the fix for it is one card
   # away.
   def repos
-    @repos ||= begin
-      listed = listed_entries
+    @repos ||= integrations
+      .flat_map { |integration| repos_of(integration) }
+      .sort_by { |repo| [repo.listed? ? 0 : 1, repo.full_name.downcase] }
+      .uniq { |repo| repo.full_name.downcase }
+  end
 
-      authorized_repos.map do |row|
-        entry = listed[row["full_name"].to_s.downcase]
+  # unread_accounts — the accounts GitHub did not list for this render. Named
+  # on the screen: a missing account looks the same as one never connected.
+  def unread_accounts
+    repos
 
-        Repo.new(
-          full_name: row["full_name"].to_s,
-          default_branch: row["default_branch"].to_s.presence || "main",
-          private: !!row["private"],
-          listed: entry.present?,
-          trigger_id: entry&.trigger_id
-        )
-      end.sort_by { |repo| [repo.listed? ? 0 : 1, repo.full_name.downcase] }
-    end
+    @unread_accounts.to_a
   end
 
   # selected — the card the operator opened, or nothing.
@@ -340,8 +356,10 @@ class DeploysData
   end
 
   def refresh!
-    Rails.cache.delete(repos_cache_key)
+    integrations.each { |integration| Rails.cache.delete(repos_cache_key(integration)) }
+
     @repos = nil
+    @unread_accounts = nil
   end
 
   private
@@ -356,13 +374,29 @@ class DeploysData
     @github ||= Integration::Github::Client.new
   end
 
-  def listed_entries
-    return {} if integration.nil?
+  # repos_of — the cards of one account. What deploys here is read from the
+  # SAME account's row, because that is the row a push of it looks up.
+  def repos_of(integration)
+    listed = integration.repos_for_server(server).index_by { |entry| entry.repo.to_s.downcase }
 
-    integration.repos_for_server(server).index_by { |entry| entry.repo.to_s.downcase }
+    authorized_repos(integration).map do |row|
+      entry = listed[row["full_name"].to_s.downcase]
+
+      Repo.new(
+        full_name: row["full_name"].to_s,
+        default_branch: row["default_branch"].to_s.presence || "main",
+        private: !!row["private"],
+        listed: entry.present?,
+        trigger_id: entry&.trigger_id,
+        integration: integration
+      )
+    end
   end
 
-  # authorized_repos — the GitHub listing, cached.
+  # authorized_repos — the GitHub listing of one account, cached.
+  #
+  # Each account has its own cache and its own failure: one that GitHub refuses
+  # must not take the repositories of the others off the screen.
   #
   # Cached because it changes when a person clicks something on github.com,
   # which is rare, and because this is the render path. The cache holds public
@@ -371,21 +405,22 @@ class DeploysData
   # The TOKEN is deliberately NOT cached. It is minted per call, used once and
   # dropped: a read-only hour-long credential in a cache table is a credential
   # sitting in a database that nothing else about this screen requires.
-  def authorized_repos
-    return [] if integration.nil?
-
-    Rails.cache.fetch(repos_cache_key, expires_in: REPOS_TTL) do
+  def authorized_repos(integration)
+    Rails.cache.fetch(repos_cache_key(integration), expires_in: REPOS_TTL) do
       github.repositories(integration.installation_id)
     end
   rescue Integration::Github::Client::Error, Integration::Github::AppJwt::MissingCredentials => e
-    Rails.logger.warn("[deploys] could not list repositories: #{e.class}")
+    Rails.logger.warn("[deploys] could not list repositories of #{integration.installation_id}: #{e.class}")
+
+    (@unread_accounts ||= []) << (integration.account_login.presence || "installation #{integration.installation_id}")
+
     []
   end
 
-  def repos_cache_key = "deploys:repos:#{integration&.id}"
+  def repos_cache_key(integration) = "deploys:repos:#{integration.id}"
 
   def fetch_preflight(trigger_id)
-    token = github.installation_token(integration.installation_id)
+    token = github.installation_token(selected.integration.installation_id)
     payload = client.deploy_preflight(trigger: trigger_id, token: token)
 
     Preflight.new(
@@ -410,7 +445,7 @@ class DeploysData
   def fetch_manifests
     return unreachable(nil, unsupported: true) if deploy_plane_missing?
 
-    token = github.installation_token(integration.installation_id)
+    token = github.installation_token(selected.integration.installation_id)
 
     payload = client.deploy_manifests(
       token: token, repo: selected.full_name, ref: selected.default_branch

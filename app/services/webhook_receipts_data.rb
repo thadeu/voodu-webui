@@ -156,8 +156,9 @@ class WebhookReceiptsData
   # for the comparison above (GitHub is case-insensitive about names).
   def listed_repos
     @listed_repos ||= begin
-      integration = Integration::Record.active.find_by(org: @org, provider: "github")
-      names = integration ? integration.repos_for_server(@server).map { |entry| entry.repo.to_s.downcase } : []
+      entries = Integration::Record.for_org(@org).flat_map { |integration| integration.repos_for_server(@server) }
+      names = entries.map { |entry| entry.repo.to_s.downcase }.uniq
+
       names.presence || [""]
     end
   end

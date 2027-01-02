@@ -140,11 +140,8 @@ class DeploysController < ApplicationController
     # Checked BEFORE the box call. Without it the trigger would be created on
     # the server and then `add_repo!` would raise on nil — leaving an
     # authorization nothing points at and a 500 where a sentence belongs.
-    return refuse("Connect GitHub before pointing a repository here.") if integration.nil?
+    return refuse("Connect GitHub before pointing a repository here.") if integrations.empty?
 
-    # Checked BEFORE the box call. Without it the trigger would be created on
-    # the server and then `add_repo!` would raise on nil — leaving an
-    # authorization nothing points at and a 500 where a sentence belongs.
     return refuse("A branch is required — it is what a deploy's commit must descend from.") if branch.blank?
 
     # Refused here as well as by the box, because the message matters: the box
@@ -153,6 +150,13 @@ class DeploysController < ApplicationController
     if scopes.empty?
       return refuse("Name at least one scope. A trigger that allows nothing can deploy nothing.")
     end
+
+    # The account that OWNS the repository, before the box call for the same
+    # reason. A push is looked up by its installation, so an entry on another
+    # account's row would never deploy.
+    integration = DeploysData.new(server: current_server, org: current_org).integration_for(repo)
+
+    return refuse("No connected GitHub account covers #{repo}.") if integration.nil?
 
     trigger = voodu_client.create_deploy_trigger(repo: repo, branch: branch, allow_scopes: scopes)
 
@@ -179,7 +183,7 @@ class DeploysController < ApplicationController
   # repository is disconnected while the box still holds the authorization.
   def disconnect_repo
     repo = params[:repo].to_s.strip
-    entry = integration&.repos_for_server(current_server)&.find { |e| e.matches?(repo) }
+    integration, entry = listing_of(repo)
 
     return refuse("#{repo} is not connected to this server.") if entry.nil?
 
@@ -245,8 +249,19 @@ class DeploysController < ApplicationController
 
   private
 
-  def integration
-    @integration ||= Integration::Record.active.find_by(org: current_org, provider: "github")
+  def integrations
+    @integrations ||= Integration::Record.for_org(current_org).to_a
+  end
+
+  # listing_of — the row that lists a repository on this server, and its entry.
+  def listing_of(repo)
+    integrations.each do |integration|
+      entry = integration.repos_for_server(current_server).find { |candidate| candidate.matches?(repo) }
+
+      return [integration, entry] if entry
+    end
+
+    nil
   end
 
   # Comma or newline separated, because both are what people type: the CLI

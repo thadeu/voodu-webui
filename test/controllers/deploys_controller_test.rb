@@ -691,6 +691,89 @@ class DeploysControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # ── several GitHub accounts ────────────────────────────────────────────
+
+  test "the repositories of every connected account are listed" do
+    connect!(list_repo: false)
+    connect_second_account!
+
+    get deploys_repositories_path(org_id: ACME, server_key: @server.key)
+
+    assert_response :success
+    assert_select "a[title='#{REPO}']", count: 1
+    assert_select "a[title='labs/web']", count: 1
+  end
+
+  test "an account GitHub refuses is named, and the others stay" do
+    connect!(list_repo: false)
+    connect_second_account!
+    WebMock.stub_request(:post, "https://api.github.com/app/installations/9002/access_tokens").to_return(status: 404)
+
+    get deploys_repositories_path(org_id: ACME, server_key: @server.key)
+
+    assert_select "a[title='#{REPO}']", count: 1
+    assert_includes response.body, "GitHub did not list the repositories of labs."
+  end
+
+  # A push is looked up by its installation: listed on the wrong row, the
+  # repository would look connected and never deploy.
+  test "connecting a repository lists it on the account that owns it" do
+    first = connect!(list_repo: false)
+    second = connect_second_account!
+    stub_trigger_create(id: "trg-labs")
+
+    post connect_repo_deploys_path(org_id: ACME, server_key: @server.key),
+      params: {repo: "labs/web", branch: "main", allow_scopes: "prod"}
+
+    assert_empty first.reload.repos
+    assert_equal ["labs/web"], second.reload.repos_for_server(@server).map(&:repo)
+  end
+
+  test "a repository no connected account covers is refused before the box is called" do
+    connect!(list_repo: false)
+    connect_second_account!
+    create = stub_trigger_create
+
+    post connect_repo_deploys_path(org_id: ACME, server_key: @server.key),
+      params: {repo: "stranger/web", branch: "main", allow_scopes: "prod"}
+
+    assert_not_requested create
+    assert_match(/no connected github account/i, flash[:alert])
+  end
+
+  test "disconnecting finds the repository on the second account" do
+    connect!
+    second = connect_second_account!
+    second.add_repo!(repo: "labs/web", server_id: @server.id, trigger_id: "t2")
+    removal = WebMock.stub_request(:delete, %r{/api/pat/v1/deploy/triggers/t2})
+      .to_return(status: 200, body: {status: "ok"}.to_json, headers: {"Content-Type" => "application/json"})
+
+    delete disconnect_repo_deploys_path(org_id: ACME, server_key: @server.key), params: {repo: "labs/web"}
+
+    assert_requested removal
+    assert_empty second.reload.repos
+  end
+
+  test "the box reads a repository with the token of its own account" do
+    connect!
+    connect_second_account!
+    stub_manifests(files: [])
+
+    get deploys_repositories_path(org_id: ACME, server_key: @server.key, repo: "labs/web")
+
+    assert_response :success
+    assert_requested :get, %r{/api/pat/v1/deploy/manifests}, headers: {"X-Voodu-Github-Token" => "ghs_labs"}
+  end
+
+  test "the head offers the GitHub page of each account" do
+    connect!(list_repo: false)
+    connect_second_account!
+
+    get deploys_repositories_path(org_id: ACME, server_key: @server.key)
+
+    assert_select "[data-dropdown-target=menu] a[href='https://github.com/organizations/labs/settings/installations/9002']", count: 2
+  end
+
   # ── the play button ────────────────────────────────────────────────────
 
   test "dispatching a held deployment queues it again as a dispatch" do
@@ -774,6 +857,25 @@ class DeploysControllerTest < ActionDispatch::IntegrationTest
 
     stub_github_repos
     integration
+  end
+
+  # A second account with its own token, so the listing answers per account.
+  def connect_second_account!
+    json = {"Content-Type" => "application/json"}
+
+    WebMock.stub_request(:post, "https://api.github.com/app/installations/9002/access_tokens")
+      .to_return(status: 201, body: {token: "ghs_labs"}.to_json, headers: json)
+
+    WebMock.stub_request(:get, %r{https://api\.github\.com/installation/repositories})
+      .with(headers: {"Authorization" => "Bearer ghs_labs"})
+      .to_return(status: 200, body: {
+        repositories: [{full_name: "labs/web", default_branch: "main", private: false}]
+      }.to_json, headers: json)
+
+    Integration::Record.create!(
+      org: @org, name: "GitHub", provider: "github", external_id: "9002", status: "active",
+      account_login: "labs", html_url: "https://github.com/organizations/labs/settings/installations/9002"
+    )
   end
 
   def stub_github_repos_returning(names)

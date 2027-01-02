@@ -6,7 +6,7 @@
 # value object, the preflight, the webhook handling — lives together instead of
 # scattered across the root of models/.
 #
-# ONE ROW PER ORG, not per repository. That is what makes "connected and
+# ONE ROW PER CONNECTED ACCOUNT, not per repository. That is what makes "connected and
 # nothing configured yet" representable, which is exactly the state in the
 # instant after the GitHub callback.
 #
@@ -57,6 +57,12 @@ class Integration::Record < ApplicationRecord
   validates :external_id, uniqueness: {scope: [:org_id, :provider]}
 
   scope :active, -> { where(status: "active") }
+
+  # for_org — every live connection of an org, oldest first.
+  #
+  # A list, because an org connects several accounts. Reading it with `find_by`
+  # shows the first account and hides the others without a word.
+  scope :for_org, ->(org, provider = "github") { active.where(org: org, provider: provider).order(:id) }
 
   # Target — one place a delivery should land: a server, and the trigger handle
   # on it. Carries the integration so the caller can check the server belongs

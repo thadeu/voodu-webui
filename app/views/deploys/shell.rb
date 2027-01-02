@@ -69,30 +69,23 @@ class Views::Deploys::Shell < Views::Base
         p(class: "text-[12.5px] text-voodu-muted") { subtitle } if subtitle
       end
 
-      github_actions if github_integration
+      github_actions if github_integrations.any?
     end
   end
 
-  # github_integration — the org's GitHub connection, when the tab's data
-  # object carries one (Repositories does; the Deployments and Webhooks tabs
+  # github_integrations — the GitHub accounts of the org, when the tab's data
+  # object carries them (Repositories does; the Deployments and Webhooks tabs
   # hand in a different data object and show the head without the links).
-  def github_integration
-    return nil unless @data.respond_to?(:connected?) && @data.connected?
-
-    @data.integration
+  def github_integrations
+    @data.respond_to?(:integrations) ? @data.integrations : []
   end
 
   def github_actions
-    integration = github_integration
-
     div(class: "flex items-center gap-2 shrink-0") do
-      render Components::UI::Button.new(
-        tag: :a, href: integration.settings_url, target: "_blank", rel: "noopener",
-        variant: :ghost, size: :sm, title: "Add or remove repositories on GitHub"
-      ) do
-        render Icon::ArrowTopRightOnSquareOutline.new(class: "w-3.5 h-3.5")
-        span(class: "hidden vmd:inline") { "Repositories on GitHub" }
-      end
+      render Components::Deploys::AccountLinks.new(
+        integrations: github_integrations, label: "Repositories on GitHub",
+        icon: Icon::ArrowTopRightOnSquareOutline, title: "Add or remove repositories on GitHub"
+      )
 
       render Components::UI::Button.new(
         tag: :a, href: connect_github_path,
@@ -102,14 +95,11 @@ class Views::Deploys::Shell < Views::Base
         span(class: "hidden vmd:inline") { "Connect another" }
       end
 
-      render Components::UI::Button.new(
-        tag: :a, href: integration.settings_url, target: "_blank", rel: "noopener",
-        variant: :ghost, size: :sm, title: "Uninstall the app on GitHub (danger zone at the bottom of that page)",
-        class: "text-voodu-red hover:text-voodu-red"
-      ) do
-        render Icon::TrashOutline.new(class: "w-3.5 h-3.5")
-        span(class: "hidden vmd:inline") { "Uninstall" }
-      end
+      render Components::Deploys::AccountLinks.new(
+        integrations: github_integrations, label: "Uninstall",
+        icon: Icon::TrashOutline, danger: true,
+        title: "Uninstall the app on GitHub (danger zone at the bottom of that page)"
+      )
     end
   end
 end

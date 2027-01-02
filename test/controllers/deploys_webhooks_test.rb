@@ -349,6 +349,19 @@ class DeploysWebhooksTest < ActionDispatch::IntegrationTest
       "the strip's controls should share one height, saw #{heights.inspect}"
   end
 
+  test "a repository listed on a second GitHub account is on this server's tab" do
+    listed_here!("acme/api")
+    second = Integration::Record.create!(
+      org: @org, name: "GitHub", provider: "github", external_id: "inst-second", status: "active"
+    )
+    second.add_repo!(repo: "labs/web", server_id: @server.id, trigger_id: "t-labs")
+    receipt_for("accepted", reference: "labs/web")
+
+    get deploys_webhooks_path(org_id: ACME, server_key: @server.key)
+
+    assert_includes table, "labs/web"
+  end
+
   # ── the tab ────────────────────────────────────────────────────────────
 
   test "the rail offers all three tabs" do
